@@ -38,7 +38,7 @@ function clientWithKey(key: string) {
 }
 
 // Falha do Liturgics vira um erro que a tela sabe explicar.
-function liturgicsFailure(err: unknown): AppError {
+export function liturgicsFailure(err: unknown): AppError {
   if (err instanceof LiturgicsError) {
     if (err.kind === 'unauthorized') return new AppError(409, 'liturgics_unlinked', 'O código do Liturgics foi desligado. Peça um novo ao dono da paróquia no Liturgics e cole em Configurações.')
     if (err.kind === 'not_found') return notFound('Culto')
@@ -117,7 +117,7 @@ export async function liturgicsKeyDates(ctx: ChurchContext, year: number) {
 // Funções ↔ partes
 // ---------------------------------------------------------------------------
 
-const fold = (s: string) => nameKey(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+export const fold = (s: string) => nameKey(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const titleOf = (key: string) => (key.startsWith('title:') ? key.slice(6) : '')
 
 // Que partes uma função faz, pelo nome dela. Regras da Porto: o Kyrie vai com a confissão,
@@ -266,14 +266,14 @@ export function clearLiturgicsCache() {
 // O culto com as pessoas de cada parte
 // ---------------------------------------------------------------------------
 
-interface RosterPerson { personId: string, name: string, dutyId: string, dutyName: string, status: string }
-interface RosterDuty { dutyId: string, dutyName: string, partKeys: string[], slotIds: string[], required: number, people: RosterPerson[] }
+export interface RosterPerson { personId: string, name: string, dutyId: string, dutyName: string, status: string, pastor: boolean }
+export interface RosterDuty { dutyId: string, dutyName: string, partKeys: string[], slotIds: string[], required: number, musicNotice: boolean, people: RosterPerson[] }
 
-async function rosterOf(db: Db, churchId: string, serviceId: string) {
+export async function rosterOf(db: Db, churchId: string, serviceId: string) {
   const rows = await db.select({
     slotId: slots.id, required: slots.requiredCount, position: slots.position,
-    dutyId: duties.id, dutyName: duties.name, partKeys: duties.partKeys,
-    personId: assignments.personId, status: assignments.status, assignedAt: assignments.createdAt, name: people.displayName,
+    dutyId: duties.id, dutyName: duties.name, partKeys: duties.partKeys, musicNotice: duties.receivesMusicNotice,
+    personId: assignments.personId, status: assignments.status, assignedAt: assignments.createdAt, name: people.displayName, roles: people.roles,
   }).from(slots)
     .innerJoin(duties, and(eq(duties.churchId, slots.churchId), eq(duties.id, slots.dutyId)))
     .leftJoin(assignments, and(eq(assignments.churchId, slots.churchId), eq(assignments.slotId, slots.id), ne(assignments.status, 'declined')))
@@ -284,14 +284,14 @@ async function rosterOf(db: Db, churchId: string, serviceId: string) {
   for (const r of rows) {
     let d = byDuty.get(r.dutyId)
     if (!d) {
-      d = { dutyId: r.dutyId, dutyName: r.dutyName, partKeys: r.partKeys, slotIds: [], required: 0, people: [] }
+      d = { dutyId: r.dutyId, dutyName: r.dutyName, partKeys: r.partKeys, slotIds: [], required: 0, musicNotice: r.musicNotice, people: [] }
       byDuty.set(r.dutyId, d)
     }
     if (!d.slotIds.includes(r.slotId)) {
       d.slotIds.push(r.slotId)
       d.required += r.required
     }
-    if (r.personId && r.name) d.people.push({ personId: r.personId, name: r.name, dutyId: r.dutyId, dutyName: r.dutyName, status: r.status ?? 'pending' })
+    if (r.personId && r.name) d.people.push({ personId: r.personId, name: r.name, dutyId: r.dutyId, dutyName: r.dutyName, status: r.status ?? 'pending', pastor: (r.roles ?? []).includes('pastor') })
   }
   return [...byDuty.values()]
 }

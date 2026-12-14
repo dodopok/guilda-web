@@ -71,6 +71,12 @@ export const liturgicsKeyDatesSchema = z.object({
   data: z.array(z.object({ key: z.string(), date: z.string(), name: z.string().optional() })),
 })
 
+export interface LiturgicsRosterPerson { name: string, status: 'pending' | 'confirmed', pastor?: boolean }
+export interface LiturgicsRoster { parts: { key: string, people: LiturgicsRosterPerson[] }[], published: boolean }
+
+// Chaves fixas da escala para as partes da Eucaristia (o Liturgics mostra "Preside" e "Serve").
+export const ROSTER_ROLE_KEYS = { eucharistPresiding: 'role:eucharist_presiding', eucharistServing: 'role:eucharist_serving' } as const
+
 export type LiturgicsPara = z.infer<typeof para>
 export type LiturgicsPart = z.infer<typeof liturgicsPartSchema>
 export type LiturgicsItem = z.infer<typeof liturgicsItemSchema>
@@ -83,6 +89,10 @@ export class LiturgicsClient {
   constructor(private readonly config: LiturgicsConfig) {}
 
   private async get<T>(path: string, schema: z.ZodType<T>, query: Record<string, string> = {}): Promise<T> {
+    return this.request('GET', path, schema, query)
+  }
+
+  private async request<T>(method: 'GET' | 'PUT', path: string, schema: z.ZodType<T>, query: Record<string, string> = {}, body?: unknown): Promise<T> {
     if (!this.config.url || !this.config.key) throw new LiturgicsError('A igreja não está ligada ao Liturgics.', 'not_linked')
     const url = new URL(`${this.config.url}/v1${path}`)
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v)
@@ -90,7 +100,13 @@ export class LiturgicsClient {
     let res: Response
     try {
       res = await doFetch(url, {
-        headers: { Authorization: `Bearer ${this.config.key}`, Accept: 'application/json' },
+        method,
+        headers: {
+          Authorization: `Bearer ${this.config.key}`,
+          Accept: 'application/json',
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(this.config.timeoutMs),
       })
     } catch {
@@ -122,5 +138,11 @@ export class LiturgicsClient {
 
   keyDates(year: number) {
     return this.get(`/integration/key-dates/${year}`, liturgicsKeyDatesSchema)
+  }
+
+  // A escala do culto (quem faz cada parte) vai para o Preparar e o documento da equipe do
+  // Liturgics. Escala sem ninguém apaga a de lá.
+  writeRoster(id: string, roster: LiturgicsRoster) {
+    return this.request('PUT', `/integration/services/${encodeURIComponent(id)}/roster`, z.object({ revision: z.number(), changed: z.boolean() }), {}, roster)
   }
 }

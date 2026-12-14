@@ -89,5 +89,17 @@ por sua vez busca no Estêvão o "Sobre este domingo" e as datas-chave do ano.
   senão o único do dia; com dois no dia, a coordenação escolhe.
 - **Quem vê:** toda a equipe vê o culto inteiro; os nomes das outras pessoas só depois de publicar a
   escala do mês.
+- **A escala vai para o Liturgics:** o trabalhador (`server/services/liturgics-sync.ts`) olha os cultos
+  dos próximos 42 dias e, quando o culto de lá (revisão) ou a escala daqui mudou, grava a escala com
+  `PUT /v1/integration/services/:id/roster` (`{ parts: [{ key, people: [{ name, status, pastor }] }],
+  published }`). Os nomes aparecem no Preparar do Liturgics, com ✓ para quem confirmou e o aviso da
+  bênção de ministro leigo. No documento da equipe, só com o mês publicado. Quem preside e quem serve
+  a Eucaristia vão nas chaves `role:eucharist_presiding` / `role:eucharist_serving`. Trocar o culto
+  de lá apaga a escala do antigo. O que foi mandado fica em `services.liturgics_sync_hash` e
+  `liturgics_roster_target`; uma falha tenta de novo no ciclo seguinte.
+- **Avisos de leitura e de músicas:** com o mês publicado, na semana do culto, e quando o culto ficou
+  30 minutos sem mudar no Liturgics, quem lê recebe `reading_notice` (parte e passagem). Quem está numa
+  função com "recebe o aviso de músicas" recebe `music_notice`, quando todas as músicas foram
+  escolhidas. Um aviso por pessoa, parte e passagem (ou lista de músicas): se mudar, sai outro.
 - **Local e testes:** `pnpm liturgics:mock` sobe um Liturgics simulado (dados fictícios, aceita qualquer
   `lgi_`); o seed liga a igreja "porto" a ele.

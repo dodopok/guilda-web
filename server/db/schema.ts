@@ -252,6 +252,9 @@ export const services = pgTable('services', {
   notes: text('notes'),
   // Culto do Liturgics escolhido à mão (quando há mais de um no dia). Nulo: pela data e hora.
   liturgicsServiceId: text('liturgics_service_id'),
+  // Última escala mandada ao Liturgics: o culto de lá e o resumo do que foi (não manda de novo igual).
+  liturgicsRosterTarget: text('liturgics_roster_target'),
+  liturgicsSyncHash: text('liturgics_sync_hash'),
   createdAt: createdAt(),
 }, (t) => [
   unique('services_church_id_uq').on(t.churchId, t.id),
