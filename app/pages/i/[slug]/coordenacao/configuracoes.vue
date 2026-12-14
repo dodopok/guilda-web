@@ -602,7 +602,7 @@ const tools = computed(() => [
             style="padding-left:18px;margin:0"
           >
             <li>Quem faz cada parte aparece no Preparar do Liturgics, com ✓ para quem confirmou. No documento da equipe, os nomes entram quando o mês é publicado.</li>
-            <li>Na semana do culto, com o mês publicado, quem lê recebe a passagem pelo WhatsApp, e o louvor recebe as músicas quando todas foram escolhidas.</li>
+            <li>Na semana do culto, com o mês publicado, depois que o culto é marcado “Pronto para a equipe” no Preparar do Liturgics e entre 8h e 21h, quem lê recebe a passagem pelo WhatsApp, e o louvor recebe as músicas quando todas foram escolhidas.</li>
           </ul>
           <div
             v-if="linkResult && (linkResult.mappedDuties.length || linkResult.createdDuties.length)"

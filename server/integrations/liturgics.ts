@@ -51,6 +51,8 @@ export const liturgicsSummarySchema = z.object({
   season: z.string().optional(),
   revision: z.string(),
   updatedAt: z.string(),
+  // Marcado no Preparar do Liturgics como pronto para a equipe: libera os avisos de leitura e músicas.
+  readyForTeamAt: z.string().optional(),
 })
 
 export const liturgicsServiceSchema = liturgicsSummarySchema.extend({ items: z.array(liturgicsItemSchema) })
