@@ -53,7 +53,7 @@ const me = computed(() => memberships.value.find((m) => m.slug === slug.value))
 const myName = computed(() => me.value?.displayName ?? '')
 const roleLabel = computed(() => roleTags([...(isCoordinator.value ? ['coordinator'] : []), ...(isPastor.value ? ['pastor'] : [])]).join(' · ') || 'Voluntário(a)')
 
-const EXTRA = ['/coordenacao/configuracoes', '/coordenacao/mensagens', '/coordenacao/whatsapp', '/coordenacao/modelos', '/coordenacao/repertorio', '/coordenacao/importar', '/coordenacao/historico']
+const EXTRA = ['/coordenacao/configuracoes', '/coordenacao/mensagens', '/coordenacao/whatsapp', '/coordenacao/importar', '/coordenacao/historico']
 function starts(p: string) {
   return route.path === link(p) || route.path.startsWith(`${link(p)}/`)
 }
@@ -88,7 +88,7 @@ const sidebarItems = computed(() => (isCoordinator.value
   ? [
       { key: 'coord-home', to: link('/coordenacao'), label: 'Início', icon: 'home', badge: attention.value },
       { key: 'escala', to: link('/escala'), label: 'Escala da igreja', icon: 'calendar', badge: 0 },
-      { key: 'roteiro', to: link('/roteiros'), label: 'Roteiro do culto', icon: 'book', badge: 0 },
+      { key: 'roteiro', to: link('/roteiros'), label: 'Liturgia do culto', icon: 'book', badge: 0 },
       { key: 'preparar', to: link(`/coordenacao/preparar/${prepMonth.value}`), label: `Montar ${monthName(prepMonth.value)}`, icon: 'calendar', badge: 0 },
       { key: 'inscricoes', to: link('/coordenacao/inscricoes'), label: 'Inscrições', icon: 'signup', badge: info.value?.pendingEnrollments ?? 0 },
       { key: 'pessoas', to: link('/coordenacao/pessoas'), label: 'Pessoas e funções', icon: 'people', badge: 0 },
@@ -98,20 +98,20 @@ const sidebarItems = computed(() => (isCoordinator.value
   : [
       { key: 'inicio', to: link(''), label: 'Início', icon: 'home', badge: 0 },
       { key: 'escala', to: link('/escala'), label: 'Escala da igreja', icon: 'calendar', badge: 0 },
-      { key: 'roteiro', to: link('/roteiros'), label: 'Roteiro do culto', icon: 'book', badge: 0 },
+      { key: 'roteiro', to: link('/roteiros'), label: 'Liturgia do culto', icon: 'book', badge: 0 },
     ]))
 const tabs = computed(() => (isCoordinator.value
   ? [
       { key: 'coord-home', to: link('/coordenacao'), label: 'Início', icon: 'home', badge: attention.value, on: ['coord-home', 'preparar', 'mensagens', 'configuracoes'].includes(current.value) },
       { key: 'escala', to: link('/escala'), label: 'Escala', icon: 'calendar', badge: 0, on: current.value === 'escala' },
-      { key: 'roteiro', to: link('/roteiros'), label: 'Roteiro', icon: 'book', badge: 0, on: current.value === 'roteiro' },
+      { key: 'roteiro', to: link('/roteiros'), label: 'Liturgia', icon: 'book', badge: 0, on: current.value === 'roteiro' },
       { key: 'pessoas', to: link('/coordenacao/pessoas'), label: 'Pessoas', icon: 'people', badge: info.value?.pendingEnrollments ?? 0, on: ['pessoas', 'inscricoes'].includes(current.value) },
       { key: 'voce', to: link('/perfil'), label: 'Você', icon: 'user', badge: 0, on: current.value === 'voce' },
     ]
   : [
       { key: 'inicio', to: link(''), label: 'Início', icon: 'home', badge: 0, on: current.value === 'inicio' },
       { key: 'escala', to: link('/escala'), label: 'Escala', icon: 'calendar', badge: 0, on: current.value === 'escala' },
-      { key: 'roteiro', to: link('/roteiros'), label: 'Roteiro', icon: 'book', badge: 0, on: current.value === 'roteiro' },
+      { key: 'roteiro', to: link('/roteiros'), label: 'Liturgia', icon: 'book', badge: 0, on: current.value === 'roteiro' },
       { key: 'voce', to: link('/perfil'), label: 'Você', icon: 'user', badge: 0, on: current.value === 'voce' },
     ]))
 </script>

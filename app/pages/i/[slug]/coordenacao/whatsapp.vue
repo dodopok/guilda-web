@@ -268,18 +268,7 @@ async function enableRealSending() {
               class="listrow"
             >
               <span class="ticon"><Icon name="book" /></span>
-              <span class="grow"><strong class="settings-row__title">Liturgia</strong><span class="settings-row__sub">Livro e leituras</span></span>
-              <Icon
-                name="chevron-right"
-                class="listrow__chev"
-              />
-            </NuxtLink>
-            <NuxtLink
-              :to="link('/coordenacao/modelos')"
-              class="listrow"
-            >
-              <span class="ticon"><Icon name="book" /></span>
-              <span class="grow"><strong class="settings-row__title">Modelos de liturgia</strong><span class="settings-row__sub">Ordem dos blocos</span></span>
+              <span class="grow"><strong class="settings-row__title">Liturgia</strong><span class="settings-row__sub">Ligação com o Liturgics</span></span>
               <Icon
                 name="chevron-right"
                 class="listrow__chev"
@@ -294,11 +283,6 @@ async function enableRealSending() {
               :to="link('/coordenacao/mensagens')"
               icon="message"
               label="Mensagens enviadas"
-            />
-            <ToolLink
-              :to="link('/coordenacao/repertorio')"
-              icon="music"
-              label="Repertório"
             />
             <ToolLink
               :to="link('/coordenacao/importar')"

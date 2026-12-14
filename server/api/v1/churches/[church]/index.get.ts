@@ -11,7 +11,7 @@ export default defineApiHandler(async (event) => {
   return {
     church: publicChurch(ctx.church),
     me: { personId: ctx.personId, roles: ctx.roles },
-    liturgicalColor: await currentLiturgicalColor(db(), ctx.church.id),
+    liturgicalColor: await currentLiturgicalColor(db(), ctx.church),
     // Versão do logo (para o endereço da imagem mudar quando ele for trocado).
     logoVersion: await logoVersion(db(), ctx.church.id),
     // Só a coordenação precisa saber o modo do canal (faixa de simulação).

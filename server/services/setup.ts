@@ -104,7 +104,6 @@ export async function applySetupDuties(db: Db, ctx: ChurchContext, input: z.infe
         coordinationOnly: Boolean(c.coordinationOnly),
         defaultRequiredCount: c.required,
         includeByDefault: true,
-        inScript: c.kind !== 'general' || nameKey(c.ministry) === nameKey('Liturgia'),
         position: i,
       })
       created++

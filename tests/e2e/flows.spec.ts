@@ -154,157 +154,30 @@ test('fluxo 1: cadastrar pessoa, registrar consentimento, convite individual e c
   await coord.context().close()
 })
 
-test('fluxos 6 e 7: roteiro a partir do modelo, Estêvão, publicação e leitura no celular', async ({ browser }) => {
+test('liturgia: igreja ligada ao Liturgics, culto inteiro, texto da parte e "Sobre este domingo"', async ({ browser }) => {
   const month = nextMonth()
   const coord = await as(browser, PHONES.coord)
+  await coord.goto('/i/porto/coordenacao/configuracoes')
+  await expect(coord.getByText(/Ligada · código terminado em dddd/)).toBeVisible()
   const data = await editor(coord, month)
   const svc = data.services.filter((s) => s.kind === 'regular')[1]!
   await coord.goto(`/i/porto/roteiros/${svc.id}`)
-  await coord.getByRole('button', { name: /^Leituras/ }).click()
-  await coord.getByRole('button', { name: /leituras do (dia no )?Estêvão/ }).click()
-  await expect(coord.getByText(/Leituras do Estêvão no roteiro/)).toBeVisible()
-  // O salmo também tem quem guia.
-  await expect(coord.getByRole('group', { name: /^Quem lê Salmo/ }).getByRole('button', { name: /Clara Fictícia/ })).toBeVisible()
-  // Avisar quem lê antes de salvar: salva o rascunho e avisa o bloco recém-criado.
-  await coord.getByRole('button', { name: /^AF Alice Fictícia/ }).first().click()
-  await coord.getByRole('button', { name: /Avisar Alice pelo WhatsApp/ }).click()
-  await expect(coord.getByText(/Alice avisado\(a\) pelo WhatsApp/)).toBeVisible()
-  await coord.getByRole('button', { name: 'Publicar', exact: true }).click()
-  await expect(coord.getByText(/Roteiro publicado \(versão 1\)/)).toBeVisible()
+  await expect(coord.getByRole('heading', { name: 'O culto inteiro' })).toBeVisible()
+  await expect(coord.getByText('Sobre este domingo')).toBeVisible()
+  await expect(coord.getByText('Domingo de exemplo do Tempo Comum')).toBeVisible()
+  await coord.locator('#parte-i-l1').getByRole('button', { name: 'Ver o texto' }).click()
+  await expect(coord.locator('#parte-i-l1').getByText(/Versículo de exemplo/)).toBeVisible()
 
   const ctx = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const reader = await ctx.newPage()
   await login(reader, PHONES.clara)
   await reader.goto(`/i/porto/roteiros/${svc.id}`)
-  await expect(reader.getByRole('heading', { name: 'Evangelho' })).toBeVisible()
-  await expect(reader.getByText(/Mt \d+\.1-12/).first()).toBeVisible()
-  const exp = await reader.request.get(`/api/v1/churches/porto/scripts/${svc.id}/export?format=txt`)
-  expect(await exp.text()).toContain('EVANGELHO')
+  await expect(reader.getByRole('heading', { name: 'O culto inteiro' })).toBeVisible()
+  const view = await (await reader.request.get(`/api/v1/churches/porto/services/${svc.id}/liturgy`)).json() as { status: string, gaps: unknown[], items: { key: string }[] }
+  expect(view.status).toBe('ready')
+  expect(view.gaps).toEqual([])
+  expect(view.items.some((i) => i.key === 'slot:gospel')).toBe(true)
   await ctx.close()
-  await coord.context().close()
-})
-
-test('músicas: repertório e busca no Cifra Club, tom deste culto no aviso ao louvor', async ({ browser }) => {
-  const month = nextMonth()
-  const coord = await as(browser, PHONES.coord)
-  const data = await editor(coord, month)
-  const svc = data.services.filter((s) => s.kind === 'regular')[2]!
-  await coord.goto(`/i/porto/roteiros/${svc.id}`)
-  await coord.getByRole('button', { name: /^Músicas/ }).click()
-  await coord.getByRole('searchbox', { name: 'Buscar música' }).fill('Santo')
-  await expect(coord.getByText('No Cifra Club')).toBeVisible()
-  await coord.getByRole('button', { name: /Santo \(exemplo\).*Adicionar/ }).click()
-  await expect(coord.getByRole('link', { name: /Abrir cifra/ })).toHaveAttribute('href', 'https://www.cifraclub.com.br/artista-de-exemplo/cancao-de-exemplo/')
-  // Tom original lido da página da cifra (simulada).
-  await expect(coord.getByText(/tom original G \(lido da cifra\)/)).toBeVisible()
-  await expect(coord.getByText('Artista de Exemplo · original G')).toBeVisible()
-  await coord.getByRole('combobox', { name: 'Tom de Santo (exemplo) neste culto' }).fill('G')
-  await coord.getByRole('combobox', { name: 'Tom de Santo (exemplo) neste culto' }).press('Tab')
-  await coord.getByRole('button', { name: 'Salvar músicas e avisar o louvor' }).click()
-  await expect(coord.getByText(/Músicas salvas/)).toBeVisible()
-  const view = await (await coord.request.get(`/api/v1/churches/porto/scripts/${svc.id}`)).json() as { draft: { blocks: { type: string, data: { songIds?: string[], songKeys?: Record<string, string> } }[] } }
-  const music = view.draft.blocks.find((b) => b.type === 'music')!
-  expect(Object.values(music.data.songKeys ?? {})).toEqual(['G'])
-  const songs = await (await coord.request.get('/api/v1/churches/porto/songs')).json() as { songs: { id: string, title: string, link: string | null }[] }
-  expect(songs.songs.find((x) => x.id === music.data.songIds![0])).toMatchObject({ title: 'Santo (exemplo)', musicalKey: 'G', link: expect.stringContaining('cifraclub.com.br') })
-
-  // Repertório: a mesma busca, adicionando direto.
-  await coord.goto('/i/porto/coordenacao/repertorio')
-  await coord.getByRole('searchbox', { name: 'Buscar música' }).fill('Glória')
-  await coord.getByRole('button', { name: /Glória ao vivo \(exemplo\).*Adicionar ao repertório/ }).click()
-  await expect(coord.getByText(/“Glória ao vivo \(exemplo\)” no repertório, tom original G/)).toBeVisible()
-  await expect(coord.getByRole('button', { name: /Glória ao vivo \(exemplo\)/ })).toContainText('G')
-  await coord.context().close()
-})
-
-test('modelo de liturgia: título fixo, nome do domingo, rito e leituras marcadas, arrastar', async ({ browser }) => {
-  const coord = await as(browser, PHONES.coord)
-  await coord.goto('/i/porto/coordenacao/modelos')
-  await coord.getByRole('button', { name: /Criar modelo/ }).click()
-  await expect(coord).toHaveURL(/\/coordenacao\/modelos\/[0-9a-f-]{36}$/)
-  const id = coord.url().split('/').pop()!
-  await coord.getByLabel('Nome do modelo').fill('Modelo e2e')
-  const addBlock = async (label: string) => {
-    await coord.getByRole('button', { name: 'Acrescentar bloco' }).click()
-    await coord.getByRole('dialog').getByRole('button', { name: new RegExp(`^${label}`) }).click()
-  }
-  // Modelo vazio começa pelas funções da escala.
-  await coord.getByRole('button', { name: 'Começar pelas funções da escala' }).click()
-  await expect(coord.getByText('Funções da escala fora deste modelo.')).toHaveCount(0)
-  const rows = coord.locator('.tplrow')
-  await expect(rows).not.toHaveCount(0)
-  // Mover e tirar ficam dentro do bloco aberto.
-  while (await rows.count()) {
-    await rows.first().locator('.tplrow__main').click()
-    await coord.getByRole('button', { name: 'Tirar do modelo' }).click()
-  }
-  await expect(coord.getByText('Funções da escala fora deste modelo.')).toHaveCount(0)
-  await addBlock('Título')
-  // Título é só texto: sem escolha de fonte.
-  await coord.getByLabel('Nome no roteiro').fill('Liturgia da Palavra')
-  await addBlock('Nome do domingo')
-  await expect(coord.getByText(/com o Próprio no Tempo Comum/)).toBeVisible()
-  await addBlock('Rito')
-  await coord.getByLabel('Nome no roteiro').fill('Confissão')
-  // Negrito (o que todos dizem) e rubrica (instrução) pelo editor.
-  const texto = coord.getByRole('textbox', { name: 'Texto', exact: true })
-  await texto.click()
-  await coord.getByRole('button', { name: 'Negrito' }).click()
-  await texto.pressSequentially('Todos juntos.')
-  await coord.getByRole('button', { name: 'Negrito' }).click()
-  await texto.press('Enter')
-  await coord.getByRole('button', { name: 'Rubrica' }).click()
-  await texto.pressSequentially('De pé.')
-  await expect(coord.getByRole('button', { name: 'Rubrica' })).toHaveAttribute('aria-pressed', 'true')
-  await addBlock('Leituras do dia')
-  await coord.getByRole('checkbox', { name: 'Segunda leitura' }).uncheck()
-  // Responsórios: liga o anúncio do evangelho e desliga o Glória ao Pai.
-  await coord.getByRole('checkbox', { name: 'Anúncio antes da leitura' }).check()
-  await coord.getByRole('checkbox', { name: 'Glória ao Pai no final' }).uncheck()
-  await expect(coord.getByText('Todos: Louvado sejas, ó Cristo.')).toBeVisible()
-  // Reordenar pelo teclado na alça (o mesmo que arrastar): nome do domingo vai para o topo.
-  await coord.getByRole('button', { name: /^Mover Nome do domingo/ }).press('ArrowUp')
-  await expect(coord.getByRole('button', { name: /^Mover Nome do domingo \(posição 1/ })).toBeFocused()
-  await coord.getByRole('button', { name: 'Salvar modelo' }).click()
-  await expect(coord.getByText(/Modelo salvo/)).toBeVisible()
-
-  const res = await coord.request.get(`/api/v1/churches/porto/templates/${id}`)
-  const { template } = await res.json() as { template: { blocks: { type: string, title: string, textSource: string, body: string | null, data: { responses?: { open?: { on: boolean }, close?: { on: boolean } } } }[] } }
-  expect(template.blocks.find((b) => b.title === 'Confissão')!.body).toBe('**Todos juntos.**\n> De pé.')
-  expect(template.blocks.find((b) => b.title === 'Evangelho')!.data.responses!.open!.on).toBe(true)
-  expect(template.blocks.find((b) => b.title === 'Salmo')!.data.responses!.close!.on).toBe(false)
-  expect(template.blocks.map((b) => [b.type, b.title, b.textSource])).toEqual([
-    ['heading', 'Nome do domingo', 'estevao'],
-    ['heading', 'Liturgia da Palavra', 'church'],
-    ['rite', 'Confissão', 'church'],
-    ['reading', 'Primeira leitura', 'estevao'],
-    ['psalm', 'Salmo', 'estevao'],
-    ['reading', 'Evangelho', 'estevao'],
-  ])
-
-  // Roteiro já criado: refazer pelo modelo novo.
-  const data = await editor(coord, nextMonth())
-  const svc = data.services.filter((x) => x.kind === 'regular')[3]!
-  await coord.goto(`/i/porto/roteiros/${svc.id}`)
-  // Tudo certo: só uma linha discreta com o modelo no fim.
-  await expect(coord.getByText(/Ordem do culto: modelo “Domingo comum”/)).toBeVisible()
-  await coord.getByRole('button', { name: 'Trocar ou refazer' }).click()
-  await coord.getByRole('radio', { name: /Modelo e2e/ }).check()
-  await coord.getByRole('button', { name: 'Refazer o roteiro' }).click()
-  await expect(coord.getByText(/Roteiro refeito pelo modelo/)).toBeVisible()
-  await expect(coord.getByText('Liturgia da Palavra')).toBeVisible()
-  // O modelo novo deixa funções da liturgia de fora: o roteiro avisa no topo.
-  await expect(coord.getByText(/estão na escala, mas não aparecem no roteiro/)).toBeVisible()
-
-  // Mudar o modelo oferece levar a mudança aos próximos roteiros não publicados.
-  await coord.goto(`/i/porto/coordenacao/modelos/${id}`)
-  await addBlock('Avisos')
-  await coord.getByRole('button', { name: 'Salvar modelo' }).click()
-  await expect(coord.getByRole('heading', { name: 'Atualizar os próximos roteiros?' })).toBeVisible()
-  await coord.getByRole('button', { name: /Salvar e atualizar 1 roteiro/ }).click()
-  await expect(coord.getByText(/Modelo salvo e 1 roteiro atualizado/)).toBeVisible()
-  await coord.goto(`/i/porto/roteiros/${svc.id}`)
-  await expect(coord.getByRole('button', { name: /^Avisos/ })).toBeVisible()
   await coord.context().close()
 })
 
@@ -314,8 +187,6 @@ test('telas complementares da coordenação abrem pelas Configurações', async 
   for (const [label, heading] of [
     ['Mensagens enviadas', 'Mensagens enviadas'],
     ['Canal do WhatsApp', 'Canal do WhatsApp'],
-    ['Modelos de liturgia', 'Modelos de liturgia'],
-    ['Repertório', 'Repertório'],
     ['Importar planilha', 'Importar a planilha antiga'],
     ['Histórico', 'Histórico'],
   ] as const) {

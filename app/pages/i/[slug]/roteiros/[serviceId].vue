@@ -1,129 +1,68 @@
 <script setup lang="ts">
-import type { ScriptView, Song, Task } from '~/types'
+import type { LiturgyItem, LiturgyView, Task } from '~/types'
 
-useHead({ title: 'Roteiro' })
+// Liturgia de um culto: as partes da pessoa primeiro, com o texto inteiro, depois o culto
+// todo com quem faz cada parte e o "Sobre este domingo". O texto vem do Liturgics; a Guilda
+// só diz quem faz cada parte.
+useHead({ title: 'Liturgia do culto' })
 const route = useRoute()
 const serviceId = computed(() => String(route.params.serviceId))
-const { capi, tz, link, slug, info, isCoordinator, isPastor } = useChurch()
-const { memberships } = useSession()
-const myName = computed(() => memberships.value.find((m) => m.slug === slug.value)?.displayName ?? '')
+const { capi, tz, link, info, isCoordinator } = useChurch()
 const toast = useToast()
 
-const { data, refresh, error } = await useAsyncData(() => `script-${serviceId.value}`, () => capi<ScriptView>(`/scripts/${serviceId.value}`), { watch: [serviceId] })
-const editor = computed(() => Boolean(data.value?.canEdit))
-const canPublish = computed(() => Boolean(data.value?.canPublish))
+const { data, refresh, error } = await useAsyncData(() => `liturgy-${serviceId.value}`, () => capi<LiturgyView>(`/services/${serviceId.value}/liturgy`), { watch: [serviceId] })
+const { data: myTasks } = await useAsyncData(() => `liturgy-my-tasks-${serviceId.value}`, () => capi<{ tasks: Task[] }>('/me/tasks?past=1').catch(() => ({ tasks: [] })), { watch: [serviceId] })
+const tasksHere = computed(() => (myTasks.value?.tasks ?? []).filter((t) => t.service.id === serviceId.value && t.status !== 'declined'))
+const arrival = computed(() => {
+  const times = tasksHere.value.map((t) => t.arrivalAt).filter((x): x is string => Boolean(x)).sort()
+  return times[0] ? time(times[0], tz.value) : null
+})
+const location = computed(() => tasksHere.value[0]?.service.location ?? info.value?.church.defaultLocation ?? null)
 
-// Sem roteiro: a coordenação começa pelo modelo do tipo do culto.
-interface TemplateRow { id: string, name: string, kind: string, archived: boolean, blockCount: number }
-const templates = ref<TemplateRow[] | null>(null)
-const creating = ref(false)
-async function ensureScript() {
-  if (!data.value || data.value.draft || !isCoordinator.value || creating.value) return
-  templates.value = (await capi<{ templates: TemplateRow[] }>('/templates')).templates.filter((t) => !t.archived)
-  // Modelo vazio (recém-criado) não serve de base: gera um roteiro sem blocos.
-  const usable = templates.value.filter((x) => x.blockCount > 0)
-  const t = usable.find((x) => x.kind === data.value!.service.kind) ?? usable[0]
-  if (!t) return
-  creating.value = true
-  try {
-    await capi(`/scripts/${serviceId.value}`, { method: 'POST', body: { templateId: t.id } })
-    // Busca direto: um refresh() enquanto a página ainda carrega pode ser descartado.
-    data.value = await capi<ScriptView>(`/scripts/${serviceId.value}`)
-  } catch (e) {
-    toast.error(e)
-  } finally {
-    creating.value = false
-  }
+const ready = computed(() => (data.value?.status === 'ready' ? data.value : null))
+const explanation = computed(() => (data.value && 'explanation' in data.value ? data.value.explanation : null))
+const mine = computed(() => (ready.value ? ready.value.items.filter((i) => ready.value!.myItemIds.includes(i.id)) : []))
+
+const KIND: Record<string, string> = { reading: 'Leitura', psalm: 'Salmo', song: 'Música', sermon: 'Sermão', collect: 'Coleta', offering: 'Ofertório' }
+const open = ref<Set<string>>(new Set())
+function toggle(id: string) {
+  const next = new Set(open.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  open.value = next
 }
-// Reage também ao papel chegar depois (a casca carrega a igreja em paralelo).
-watch([() => data.value?.service.id, isCoordinator], ensureScript, { immediate: true })
+const hasText = (i: LiturgyItem) => i.paragraphs.length > 0
+const who = (i: LiturgyItem) => i.people.map((p) => (p.me ? 'você' : p.name)).join(', ')
 
-// Apoio ao editor: pessoas (quem lê), repertório e escala deste culto.
-interface PubMonth { services: { id: string, slots: { dutyId: string, dutyName: string, people: { personId: string, status: string }[] }[] }[] }
-const { data: aux } = await useAsyncData(() => `script-aux-${serviceId.value}`, async () => {
-  if (!data.value || !(data.value.canEdit || data.value.canChooseMusic)) return null
-  const month = data.value.service.localDate.slice(0, 7)
-  const [people, songs, pub] = await Promise.all([
-    capi<{ people: { id: string, displayName: string, dutyIds: string[], roles: string[], status?: string }[] }>('/people'),
-    capi<{ songs: Song[] }>('/songs'),
-    capi<PubMonth>(`/schedule/${month}/published`).catch(() => ({ services: [] }) as PubMonth),
-  ])
-  const svc = pub.services.find((s) => s.id === data.value!.service.id)
-  const scheduled: Record<string, string[]> = {}
-  for (const sl of svc?.slots ?? []) {
-    scheduled[sl.dutyId] = [...(scheduled[sl.dutyId] ?? []), ...sl.people.filter((p) => p.status !== 'declined').map((p) => p.personId)]
-  }
-  return { people: people.people.filter((p) => p.status !== 'inactive'), songs: songs.songs, scheduled }
-}, { watch: [() => data.value?.service.id] })
-
-// Outros cultos (só para quem edita): troca rápida entre as datas.
-interface ScriptRow { serviceId: string, startsAt: string, status: string, script: { version: number, hasUnpublishedChanges: boolean } | null }
-const { data: others } = await useAsyncData(() => `script-others-${slug.value}-${data.value?.service.localDate.slice(0, 7)}`, async () => {
-  if (!editor.value || !data.value) return []
-  const m = data.value.service.localDate.slice(0, 7)
-  const lists = await Promise.all([m, shiftMonth(m, 1)].map((x) => capi<{ scripts: ScriptRow[] }>(`/scripts?month=${x}`)))
-  return lists.flatMap((l) => l.scripts).filter((s) => s.status === 'scheduled' && Date.parse(s.startsAt) > Date.now() - 86400_000)
-}, { watch: [() => data.value?.service.localDate] })
-
-const content = computed(() => data.value?.published?.content ?? null)
-const { data: myTasks } = await useAsyncData(`script-my-tasks-${serviceId.value}`, () => capi<{ tasks: Task[] }>('/me/tasks?past=1').catch(() => ({ tasks: [] })), { watch: [serviceId] })
-const myTask = computed(() => myTasks.value?.tasks.find((task) => task.service.id === data.value?.service.id) ?? null)
-const myArrival = computed(() => myTask.value?.arrivalAt ? time(myTask.value.arrivalAt, tz.value) : null)
-const myLocation = computed(() => myTask.value?.service.location ?? info.value?.church.defaultLocation ?? null)
-const liturgy = computed(() => data.value?.draft?.liturgy ?? content.value?.liturgy ?? {})
-const eyebrow = computed(() => [liturgy.value.sundayName ?? liturgy.value.celebration, liturgy.value.season].filter(Boolean).join(' · '))
-const draftTag = computed(() => {
-  const d = data.value?.draft
-  if (!editor.value || !d) return null
-  if (!data.value?.published) return 'rascunho'
-  return d.hasUnpublishedChanges ? `rascunho · versão ${data.value.published.version + 1}` : `publicado · versão ${data.value.published.version}`
-})
-
-// Quem prega (sem editar o resto) escolhe as músicas.
-const preacherSongs = ref<string[]>([])
-const preacherKeys = ref<Record<string, string>>({})
-watchEffect(() => {
-  const music = data.value?.draft?.blocks.find((b) => b.type === 'music')
-  preacherSongs.value = music?.data.songIds ?? []
-  preacherKeys.value = music?.data.songKeys ?? {}
-})
-const savingSongs = ref(false)
-async function savePreacherSongs() {
-  savingSongs.value = true
+// Coordenação: escolher o culto do Liturgics quando há mais de um no dia, e ajustar vagas.
+const busy = ref(false)
+async function chooseMatch(id: string | null) {
+  busy.value = true
   try {
-    await capi(`/scripts/${serviceId.value}/music`, { method: 'PUT', body: { songIds: preacherSongs.value, songKeys: preacherKeys.value } })
-    const r = await capi<{ recipients: number }>(`/scripts/${serviceId.value}/music/notify`, { method: 'POST' })
-    toast.ok(r.recipients ? `Músicas salvas. ${plural(r.recipients, 'pessoa do louvor recebe', 'pessoas do louvor recebem')} o aviso.` : 'Músicas salvas.')
+    await capi(`/services/${serviceId.value}/liturgy-match`, { method: 'PUT', body: { liturgicsServiceId: id } })
     await refresh()
   } catch (e) {
     toast.error(e)
   } finally {
-    savingSongs.value = false
+    busy.value = false
   }
 }
-// "Clara entrou no Salmo no lugar de Davi."
-function staleLine(c: { blockTitle: string, published: string[], current: string[] }) {
-  const inn = c.current.filter((n) => !c.published.includes(n))
-  const out = c.published.filter((n) => !c.current.includes(n))
-  if (inn.length && out.length) return `${inn.join(' e ')} ${inn.length > 1 ? 'entraram' : 'entrou'} em ${c.blockTitle} no lugar de ${out.join(' e ')}.`
-  if (inn.length) return `${inn.join(' e ')} ${inn.length > 1 ? 'entraram' : 'entrou'} em ${c.blockTitle}.`
-  if (out.length) return `${out.join(' e ')} ${out.length > 1 ? 'saíram' : 'saiu'} de ${c.blockTitle}.`
-  return ''
-}
-const republishing = ref(false)
-async function republish() {
-  republishing.value = true
+const fixable = computed(() => (ready.value?.gaps ?? []).filter((g) => g.needed > g.required))
+async function fitSlots() {
+  busy.value = true
   try {
-    const r = await capi<{ version: number }>(`/scripts/${serviceId.value}/publish`, { method: 'POST' })
-    toast.ok(`Roteiro atualizado (versão ${r.version}).`)
+    const r = await capi<{ changed: { dutyName: string, requiredCount: number }[] }>(`/services/${serviceId.value}/liturgy-fit`, { method: 'POST' })
+    toast.ok(r.changed.length ? `Vagas ajustadas: ${r.changed.map((c) => `${c.dutyName} (${c.requiredCount})`).join(', ')}. Agora é escalar.` : 'As vagas já estavam certas.')
     await refresh()
   } catch (e) {
     toast.error(e)
   } finally {
-    republishing.value = false
+    busy.value = false
   }
 }
-const exportBase = computed(() => `/api/v1/churches/${slug.value}/scripts/${serviceId.value}/export`)
+function printPage() {
+  window.print()
+}
 </script>
 
 <template>
@@ -135,217 +74,330 @@ const exportBase = computed(() => `/api/v1/churches/${slug.value}/scripts/${serv
       {{ apiErrorMessage(error) }}
     </p>
     <template v-if="data">
-      <nav
-        v-if="editor && (others?.length ?? 0) > 1"
-        class="pills"
-        style="margin-bottom:-4px"
-        aria-label="Outros cultos"
-      >
-        <NuxtLink
-          v-for="o in others"
-          :key="o.serviceId"
-          :to="link(`/roteiros/${o.serviceId}`)"
-          class="pill"
-          style="border-radius:999px;min-height:36px;padding:6px 12px;font-size:13.5px"
-          :aria-current="o.serviceId === serviceId ? 'page' : undefined"
-        >
-          <span class="pill__wd">{{ weekdayShort(o.startsAt, tz) }}</span> {{ dayNumber(o.startsAt, tz) }}/{{ monthShort(o.startsAt, tz) }}
-        </NuxtLink>
-      </nav>
       <div>
         <p
           class="eyebrow row"
           style="gap:8px"
         >
           <span
-            v-if="liturgy.color"
+            v-if="ready?.liturgics.color"
             class="dot"
-            :style="{ background: liturgicalHex(liturgy.color) ?? 'var(--muted)' }"
+            :style="{ background: liturgicalHex(ready.liturgics.color) ?? 'var(--muted)' }"
           />
-          <span>{{ eyebrow || 'Roteiro do culto' }}</span>
-          <span
-            v-if="draftTag"
-            class="tag tag--wait"
-          >{{ draftTag }}</span>
+          <span>{{ ready?.liturgics.day || 'Liturgia do culto' }}</span>
         </p>
         <h1 class="h1--sm">
-          Roteiro de {{ longDate(data.service.startsAt, tz) }}
+          Culto de {{ longDate(data.service.startsAt, tz) }}
         </h1>
         <p class="lede">
-          {{ data.service.title }} · {{ time(data.service.startsAt, tz) }}<template v-if="data.service.location">
-            · {{ data.service.location }}
+          {{ data.service.title }} · {{ time(data.service.startsAt, tz) }}<template v-if="location">
+            · {{ location }}
           </template>
         </p>
       </div>
-      <p
-        v-if="data.published && !editor"
-        class="row no-print"
-        style="gap:6px 16px"
-      >
-        <a
-          :href="`${exportBase}?format=html`"
-          target="_blank"
-          rel="noopener"
-          class="link"
-        ><Icon name="print" />Imprimir</a>
-      </p>
 
+      <!-- Sem ligação, sem culto preparado ou com dois cultos no dia -->
       <div
-        v-if="editor && data.needsReview?.required"
-        class="row"
-        style="gap:12px;background:#fff1d6;border-radius:18px;padding:12px 16px"
-        role="status"
+        v-if="data.status === 'not_linked'"
+        class="card--dashed"
       >
-        <Icon
-          name="alert"
-          :weight="2"
-          style="width:22px;height:22px;color:#a86400;flex:none"
-        />
-        <p style="flex:1;min-width:200px;color:#5c3a00;font-size:14.5px">
-          <strong>A escala mudou depois de publicar.</strong>
-          <template
-            v-for="c in data.needsReview.changes"
-            :key="c.blockTitle"
-          >
-            {{ ' ' }}{{ staleLine(c) }}
-          </template>
+        <p
+          class="strong"
+          style="font-size:18px"
+        >
+          A liturgia ainda não está ligada
+        </p>
+        <p
+          class="soft"
+          style="margin:6px auto 0;max-width:420px"
+        >
+          O texto do culto vem do Liturgics. {{ isCoordinator ? 'Cole o código do Liturgics em Configurações para ligar.' : 'A coordenação ainda vai ligar.' }}
+        </p>
+        <NuxtLink
+          v-if="isCoordinator"
+          :to="link('/coordenacao/configuracoes?editar=liturgy')"
+          class="btn btn--md"
+          style="margin-top:16px"
+        >
+          Ligar ao Liturgics
+        </NuxtLink>
+      </div>
+      <div
+        v-else-if="data.status === 'not_prepared' || (data.status === 'ambiguous' && !isCoordinator)"
+        class="card--dashed"
+      >
+        <p
+          class="strong"
+          style="font-size:18px"
+        >
+          A liturgia deste culto ainda não foi preparada
+        </p>
+        <p
+          class="soft"
+          style="margin:6px auto 0;max-width:420px"
+        >
+          Assim que a liturgia for montada no Liturgics, o texto de cada parte aparece aqui.
+        </p>
+      </div>
+      <div
+        v-else-if="data.status === 'ambiguous'"
+        class="card stack-sm"
+      >
+        <p class="strong">
+          Há mais de um culto neste dia no Liturgics. Qual é este?
         </p>
         <button
-          v-if="canPublish"
+          v-for="c in data.candidates"
+          :key="c.id"
           type="button"
-          class="btn btn--white btn--sm"
-          style="color:#5c3a00"
-          :disabled="republishing"
-          @click="republish"
+          class="btn btn--soft btn--sm"
+          :disabled="busy"
+          @click="chooseMatch(c.id)"
         >
-          Atualizar no roteiro
+          {{ c.title }}<template v-if="c.time">
+            · {{ hhmm(c.time) }}
+          </template>
         </button>
       </div>
 
-      <!-- Edição: coordenação e pastores -->
-      <template v-if="editor">
-        <ScriptTemplateBar
-          v-if="data.draft && canPublish"
-          :view="data"
-          :service-id="serviceId"
-          place="top"
-          @refresh="refresh"
-        />
-        <ScriptEditor
-          v-if="data.draft && aux"
-          :view="data"
-          :service-id="serviceId"
-          :people="aux.people"
-          :songs="aux.songs"
-          :scheduled="aux.scheduled"
-          :can-publish="canPublish"
-          :is-pastor="isPastor"
-          @refresh="refresh"
-        />
-        <ScriptTemplateBar
-          v-if="data.draft && aux && canPublish"
-          :view="data"
-          :service-id="serviceId"
-          place="bottom"
-          @refresh="refresh"
-        />
+      <template v-if="ready">
+        <!-- Coordenação: partes sem gente -->
         <div
-          v-else-if="!data.draft"
-          class="card--dashed"
+          v-if="isCoordinator && ready.gaps.length"
+          class="panel panel--wait stack-sm no-print"
+          role="status"
         >
-          <template v-if="isCoordinator && templates && !templates.some((t) => t.blockCount > 0)">
-            <p
-              class="strong"
-              style="font-size:18px"
+          <p class="strong">
+            Faltam pessoas para algumas partes
+          </p>
+          <ul style="margin:0;padding-left:18px">
+            <li
+              v-for="g in ready.gaps"
+              :key="g.dutyId"
             >
-              Falta um modelo de liturgia
-            </p>
-            <p
-              class="soft"
-              style="margin:6px auto 0;max-width:420px"
+              {{ g.dutyName }}: {{ g.missingKeys.map((k) => ready!.items.find((i) => i.key === k)?.title ?? k).join(', ') }}
+              <template v-if="g.needed > g.required">
+                ({{ g.needed }} partes, {{ g.required }} {{ g.required === 1 ? 'vaga' : 'vagas' }})
+              </template>
+            </li>
+          </ul>
+          <div
+            class="row"
+            style="gap:8px"
+          >
+            <button
+              v-if="fixable.length"
+              type="button"
+              class="btn btn--white btn--sm"
+              :disabled="busy"
+              @click="fitSlots"
             >
-              O roteiro nasce do modelo da igreja: a ordem do culto e os textos fixos. {{ templates.length ? 'Os modelos ainda estão vazios: acrescente os blocos para começar.' : 'Crie um para começar.' }}
-            </p>
+              Uma vaga por parte
+            </button>
             <NuxtLink
-              :to="link('/coordenacao/modelos')"
-              class="btn btn--md"
-              style="margin-top:16px"
-            >
-              {{ templates.length ? 'Abrir modelos de liturgia' : 'Criar modelo de liturgia' }}
-            </NuxtLink>
-          </template>
-          <p
-            v-else-if="isCoordinator"
-            class="soft"
-          >
-            Preparando o roteiro…
-          </p>
-          <p
-            v-else
-            class="soft"
-          >
-            A coordenação ainda não começou o roteiro deste culto.
-          </p>
+              :to="link(`/coordenacao/preparar/${data.service.localDate.slice(0, 7)}`)"
+              class="link"
+            >Abrir a escala</NuxtLink>
+          </div>
         </div>
-      </template>
 
-      <!-- Leitura -->
-      <template v-else>
+        <!-- Suas partes -->
         <div
-          v-if="data.canChooseMusic && data.draft"
-          class="card"
+          v-if="mine.length"
+          class="script-reader-your-part"
+          style="flex-direction:column;align-items:stretch"
         >
-          <h2
-            class="h3"
-            style="font-size:18px"
+          <div>
+            <p class="caps">
+              Sua parte
+            </p>
+            <h2 class="script-reader-your-part__title">
+              {{ mine.map((i) => i.title).join(', ') }}
+            </h2>
+            <p class="script-reader-your-part__meta">
+              <span v-if="arrival">Chegue às {{ arrival }}</span>
+              <span v-if="location">{{ location }}</span>
+            </p>
+            <p
+              v-for="t in tasksHere.filter((x) => x.duty.instructions)"
+              :key="t.assignmentId"
+              class="small"
+              style="margin-top:6px"
+            >
+              <strong>{{ t.duty.name }}:</strong> {{ t.duty.instructions }}
+            </p>
+          </div>
+          <article
+            v-for="i in mine"
+            :key="i.id"
+            class="card"
+            style="border-radius:18px"
           >
-            Músicas deste culto
-          </h2>
-          <p
-            class="soft small"
-            style="margin-top:2px"
-          >
-            Você prega neste culto: escolha as músicas e o louvor recebe o aviso.
+            <p
+              v-if="KIND[i.kind]"
+              class="caps"
+              style="font-size:11.5px"
+            >
+              {{ KIND[i.kind] }}
+            </p>
+            <h3 style="font-size:18px">
+              {{ i.title }}
+            </h3>
+            <p
+              v-if="i.reference"
+              class="script-reader-block__reference"
+            >
+              {{ i.reference }}
+            </p>
+            <p
+              v-if="i.songTitle"
+              class="strong"
+              style="margin-top:6px"
+            >
+              {{ i.songTitle }}
+            </p>
+            <LiturgyText
+              v-if="hasText(i)"
+              :paragraphs="i.paragraphs"
+            />
+          </article>
+        </div>
+        <p
+          v-else-if="ready.myDuties.length"
+          class="panel panel--soft"
+        >
+          Você está em {{ ready.myDuties.join(', ') }} neste culto, sem fala própria.
+        </p>
+
+        <!-- Sobre este domingo -->
+        <section
+          v-if="explanation"
+          class="card liturgy-explain"
+        >
+          <p class="caps">
+            Sobre este domingo
           </p>
-          <SongPicker
-            v-model="preacherSongs"
-            v-model:keys="preacherKeys"
-            :songs="aux?.songs ?? []"
-          />
+          <h2 style="font-size:18px">
+            {{ explanation.title }}
+          </h2>
+          <p>{{ explanation.summary }}</p>
+          <p
+            v-if="explanation.seasonMeaning"
+            class="soft"
+          >
+            {{ explanation.seasonMeaning }}
+          </p>
+          <p
+            v-if="explanation.colorSummary"
+            class="soft"
+          >
+            {{ explanation.colorSummary }}
+          </p>
+          <p
+            v-if="explanation.celebrationSummary"
+            class="soft"
+          >
+            {{ explanation.celebrationSummary }}
+          </p>
+        </section>
+
+        <!-- O culto inteiro -->
+        <div
+          class="row no-print"
+          style="justify-content:space-between;align-items:baseline"
+        >
+          <h2 style="font-size:20px">
+            O culto inteiro
+          </h2>
           <button
             type="button"
-            class="btn btn--soft btn--xs"
-            style="margin-top:12px;min-height:42px;padding:8px 16px"
-            :disabled="savingSongs || !preacherSongs.length"
-            @click="savePreacherSongs"
+            class="link"
+            @click="printPage"
           >
-            Salvar músicas e avisar o louvor
+            <Icon name="print" />Imprimir
           </button>
         </div>
-        <ScriptReader
-          v-if="content"
-          :content="content"
-          :my-name="myName"
-          :arrival="myArrival"
-          :location="myLocation"
-        />
-        <div
-          v-else
-          class="card--dashed"
+        <ol
+          class="stack-sm"
+          style="list-style:none;margin:0;padding:0"
         >
-          <p
-            class="strong"
-            style="font-size:18px"
+          <li
+            v-for="i in ready.items"
+            :id="`parte-${i.id}`"
+            :key="i.id"
+            class="card script-reader-block"
+            :class="{ 'script-reader-block--mine': ready.myItemIds.includes(i.id) }"
+            style="border-radius:18px"
           >
-            O roteiro ainda não foi publicado
-          </p>
-          <p
-            class="soft"
-            style="margin:6px auto 0;max-width:380px"
+            <div
+              class="row"
+              style="align-items:baseline"
+            >
+              <span
+                v-if="KIND[i.kind]"
+                class="caps"
+                style="font-size:11.5px;min-width:60px"
+              >{{ KIND[i.kind] }}</span>
+              <h3
+                class="grow"
+                style="font-size:17px"
+              >
+                {{ i.title }}<span
+                  v-if="i.reference"
+                  class="soft"
+                  style="font-weight:600"
+                > · {{ i.reference }}</span>
+              </h3>
+              <span
+                v-if="i.people.length"
+                style="font-size:13.5px;font-weight:700;color:var(--accent-deep)"
+              >{{ who(i) }}</span>
+            </div>
+            <p
+              v-if="i.songTitle"
+              class="soft"
+              style="margin-top:4px"
+            >
+              {{ i.songTitle }}
+            </p>
+            <p
+              v-if="i.kind === 'sermon' && i.preacher"
+              class="soft"
+              style="margin-top:4px"
+            >
+              {{ i.preacher }}
+            </p>
+            <template v-if="hasText(i)">
+              <LiturgyText
+                v-if="open.has(i.id)"
+                :paragraphs="i.paragraphs"
+              />
+              <button
+                type="button"
+                class="link link--ink no-print"
+                style="margin-top:6px;padding:4px 0"
+                :aria-expanded="open.has(i.id)"
+                @click="toggle(i.id)"
+              >
+                {{ open.has(i.id) ? 'Esconder o texto' : 'Ver o texto' }}
+              </button>
+            </template>
+          </li>
+        </ol>
+        <p
+          v-if="isCoordinator && ready.manualMatch"
+          class="small soft no-print"
+        >
+          Culto do Liturgics escolhido à mão ({{ ready.liturgics.title }}).
+          <button
+            type="button"
+            class="link"
+            :disabled="busy"
+            @click="chooseMatch(null)"
           >
-            Assim que a coordenação publicar, ele aparece aqui.
-          </p>
-        </div>
+            Voltar a escolher pela data e hora
+          </button>
+        </p>
       </template>
     </template>
   </section>

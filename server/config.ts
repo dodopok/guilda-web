@@ -26,19 +26,10 @@ export function getConfig() {
       graphVersion: env.WHATSAPP_GRAPH_VERSION ?? 'v25.0',
       ycloudBaseUrl: (env.YCLOUD_API_BASE_URL ?? 'https://api.ycloud.com').replace(/\/$/, ''),
     },
-    estevao: {
-      url: (env.ESTEVAO_API_URL ?? '').replace(/\/$/, ''),
-      apiKey: env.ESTEVAO_API_KEY ?? '',
-      prayerBook: env.ESTEVAO_PRAYER_BOOK ?? 'loc_2027',
-      readingType: env.ESTEVAO_READING_TYPE ?? 'complementary',
-      timeoutMs: int(env.ESTEVAO_TIMEOUT_MS, 8000),
-    },
-    // Busca de músicas no Cifra Club (SONG_SEARCH_URL vazio desliga).
-    songSearch: {
-      url: (env.SONG_SEARCH_URL ?? 'https://solr.sscdn.co/cc/c1').replace(/\/$/, ''),
-      // Páginas de cifra, para ler só o tom original (SONG_KEY_PAGE_BASE vazio desliga).
-      pageBase: (env.SONG_KEY_PAGE_BASE ?? 'https://www.cifraclub.com.br').replace(/\/$/, ''),
-      timeoutMs: int(env.SONG_SEARCH_TIMEOUT_MS, 5000),
+    // Nuvem do Liturgics (Liturgics+). O código de ligação é de cada igreja e fica no banco.
+    liturgics: {
+      url: (env.LITURGICS_API_URL ?? 'https://liturgicsapi-production.up.railway.app').replace(/\/$/, ''),
+      timeoutMs: int(env.LITURGICS_TIMEOUT_MS, 8000),
     },
     worker: {
       intervalSeconds: int(env.WORKER_INTERVAL_SECONDS, 30),

@@ -14,9 +14,6 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { ReadingResponses } from '../../shared/liturgy'
-
-export interface TemplateBlockData { responses?: ReadingResponses }
 
 // Convenções
 // - Toda tabela com dados de uma comunidade tem church_id.
@@ -47,9 +44,11 @@ export const churches = pgTable('churches', {
   reminderConfigUpdatedAt: ts('reminder_config_updated_at').notNull().defaultNow(),
   // Prazo padrão para responder a uma tarefa publicada (horas antes do culto).
   confirmationDeadlineHours: integer('confirmation_deadline_hours').notNull().default(48),
-  // Preferências litúrgicas usadas na consulta ao Estêvão.
-  liturgicalPrayerBook: text('liturgical_prayer_book').notNull().default('loc_2027'),
-  liturgicalReadingType: text('liturgical_reading_type').notNull().default('complementary'),
+  // Ligação com o Liturgics (a liturgia do culto): o código `lgi_…` cifrado, os 4 últimos
+  // caracteres para conferir e quando foi ligado. Sem código, a igreja só tem a escala.
+  liturgicsKey: text('liturgics_key'),
+  liturgicsKeyHint: text('liturgics_key_hint'),
+  liturgicsLinkedAt: ts('liturgics_linked_at'),
   // Identidade visual: cor da igreja (hex) usada nos botões e destaques do app.
   accentColor: text('accent_color').notNull().default('#2c5a41'),
   city: text('city'),
@@ -204,9 +203,9 @@ export const duties = pgTable('duties', {
   defaultRequiredCount: integer('default_required_count').notNull().default(1),
   // Função incluída automaticamente nos postos de um culto novo.
   includeByDefault: boolean('include_by_default').notNull().default(true),
-  // Função que aparece no roteiro do culto (liturgia, pregação, leituras, louvor). Apoio
-  // como café, mídia ou lojinha fica só na escala.
-  inScript: boolean('in_script').notNull().default(true),
+  // Partes do culto no Liturgics que esta função faz (`slot:first_reading`, `title:confissao`).
+  // Vazia: função só da escala (café, mídia, lojinha).
+  partKeys: text('part_keys').array().notNull().default(sql`ARRAY[]::text[]`),
   // Só a coordenação atribui: não entra sozinha ao aprovar uma inscrição (pregar, presidir,
   // abençoar e o que a igreja reservar a ministros).
   coordinationOnly: boolean('coordination_only').notNull().default(false),
@@ -251,6 +250,8 @@ export const services = pgTable('services', {
   kind: text('kind').notNull().default('regular'), // regular | special | short
   status: text('status').notNull().default('scheduled'), // scheduled | cancelled
   notes: text('notes'),
+  // Culto do Liturgics escolhido à mão (quando há mais de um no dia). Nulo: pela data e hora.
+  liturgicsServiceId: text('liturgics_service_id'),
   createdAt: createdAt(),
 }, (t) => [
   unique('services_church_id_uq').on(t.churchId, t.id),
@@ -588,152 +589,6 @@ export const reminderDeliveries = pgTable('reminder_deliveries', {
   unique('reminder_deliveries_seq_uq').on(t.runId, t.personId, t.seq),
   foreignKey({ columns: [t.churchId, t.runId], foreignColumns: [reminderRuns.churchId, reminderRuns.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.churchId, t.personId], foreignColumns: [people.churchId, people.id] }).onDelete('cascade'),
-])
-
-// ---------------------------------------------------------------------------
-// Liturgia: modelos, roteiros, repertório e dados do Estêvão
-// ---------------------------------------------------------------------------
-
-export const liturgyTemplates = pgTable('liturgy_templates', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  kind: text('kind').notNull().default('regular'), // regular | special | short
-  description: text('description'),
-  archived: boolean('archived').notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-}, (t) => [
-  unique('liturgy_templates_church_id_uq').on(t.churchId, t.id),
-])
-
-export const templateBlocks = pgTable('template_blocks', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  templateId: uuid('template_id').notNull(),
-  position: integer('position').notNull(),
-  // heading | rite | reading | collect | psalm | sermon | music | announcements | text
-  type: text('type').notNull(),
-  title: text('title').notNull(),
-  body: text('body'),
-  // Origem do texto, para controle de direitos: church | loc_manual | other
-  textSource: text('text_source').notNull().default('church'),
-  dutyId: uuid('duty_id'),
-  // Configuração do bloco no modelo (hoje: responsórios de cada leitura).
-  data: jsonb('data').$type<TemplateBlockData>().notNull().default({}),
-  createdAt: createdAt(),
-}, (t) => [
-  index('template_blocks_template_idx').on(t.templateId),
-  foreignKey({ columns: [t.churchId, t.templateId], foreignColumns: [liturgyTemplates.churchId, liturgyTemplates.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.churchId, t.dutyId], foreignColumns: [duties.churchId, duties.id] }),
-])
-
-export const liturgicalSnapshots = pgTable('liturgical_snapshots', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  date: date('date').notNull(),
-  prayerBook: text('prayer_book').notNull(),
-  source: text('source').notNull(), // estevao | manual
-  requestPath: text('request_path'),
-  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
-  fetchedAt: ts('fetched_at').notNull().defaultNow(),
-}, (t) => [
-  unique('liturgical_snapshots_church_id_uq').on(t.churchId, t.id),
-  index('liturgical_snapshots_date_idx').on(t.churchId, t.date),
-])
-
-export const serviceScripts = pgTable('service_scripts', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  serviceId: uuid('service_id').notNull(),
-  templateId: uuid('template_id'),
-  // Quando o modelo foi aplicado (criação ou "refazer pelo modelo"): mudança no modelo
-  // depois disso aparece no roteiro como "o modelo mudou".
-  templateAppliedAt: ts('template_applied_at'),
-  status: text('status').notNull().default('draft'), // draft | published
-  version: integer('version').notNull().default(0),
-  title: text('title').notNull(),
-  liturgicalSnapshotId: uuid('liturgical_snapshot_id'),
-  // Dados litúrgicos escolhidos (cor, celebração, coleta) — editáveis manualmente.
-  liturgy: jsonb('liturgy').$type<Record<string, unknown>>().notNull().default({}),
-  pastoralNote: text('pastoral_note'),
-  // Quem escolhe as músicas neste culto: preacher | pastors
-  musicChooser: text('music_chooser').notNull().default('preacher'),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-  publishedAt: ts('published_at'),
-  publishedByAccountId: uuid('published_by_account_id').references(() => accounts.id, { onDelete: 'set null' }),
-  createdAt: createdAt(),
-}, (t) => [
-  unique('service_scripts_service_uq').on(t.churchId, t.serviceId),
-  unique('service_scripts_church_id_uq').on(t.churchId, t.id),
-  foreignKey({ columns: [t.churchId, t.serviceId], foreignColumns: [services.churchId, services.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.churchId, t.templateId], foreignColumns: [liturgyTemplates.churchId, liturgyTemplates.id] }),
-  foreignKey({ columns: [t.churchId, t.liturgicalSnapshotId], foreignColumns: [liturgicalSnapshots.churchId, liturgicalSnapshots.id] }),
-])
-
-export interface ScriptBlockData {
-  reference?: string
-  alternatives?: string[]
-  readingText?: string
-  source?: 'estevao' | 'manual'
-  // Posição da leitura no lecionário: first_reading | psalm | second_reading | gospel.
-  slot?: string
-  songIds?: string[]
-  // Tom de cada música neste culto (id da música → tom); sem entrada, vale o tom original.
-  songKeys?: Record<string, string>
-  // Responsórios desta leitura (copiados do modelo): anúncio, fim e fim para deuterocanônico.
-  responses?: ReadingResponses
-  // Avisos: "fixed" volta automaticamente nos próximos roteiros (todo domingo).
-  items?: { text: string, ownerPersonId?: string | null, status?: 'draft' | 'ready', fixed?: boolean }[]
-  // Texto do modelo no momento da criação, para "voltar ao padrão" num rito adaptado.
-  templateBody?: string | null
-}
-
-export const scriptBlocks = pgTable('script_blocks', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  scriptId: uuid('script_id').notNull(),
-  position: integer('position').notNull(),
-  type: text('type').notNull(),
-  title: text('title').notNull(),
-  body: text('body'),
-  textSource: text('text_source').notNull().default('church'),
-  // Responsável: pelo posto da escala (dutyId) ou pessoa definida no bloco.
-  dutyId: uuid('duty_id'),
-  personId: uuid('person_id'),
-  data: jsonb('data').$type<ScriptBlockData>().notNull().default({}),
-  createdAt: createdAt(),
-}, (t) => [
-  index('script_blocks_script_idx').on(t.scriptId),
-  foreignKey({ columns: [t.churchId, t.scriptId], foreignColumns: [serviceScripts.churchId, serviceScripts.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.churchId, t.dutyId], foreignColumns: [duties.churchId, duties.id] }),
-  foreignKey({ columns: [t.churchId, t.personId], foreignColumns: [people.churchId, people.id] }),
-])
-
-export const scriptVersions = pgTable('script_versions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  scriptId: uuid('script_id').notNull(),
-  version: integer('version').notNull(),
-  content: jsonb('content').$type<Record<string, unknown>>().notNull(),
-  publishedByAccountId: uuid('published_by_account_id').references(() => accounts.id, { onDelete: 'set null' }),
-  createdAt: createdAt(),
-}, (t) => [
-  unique('script_versions_uq').on(t.scriptId, t.version),
-  foreignKey({ columns: [t.churchId, t.scriptId], foreignColumns: [serviceScripts.churchId, serviceScripts.id] }).onDelete('cascade'),
-])
-
-export const songs = pgTable('songs', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
-  title: text('title').notNull(),
-  author: text('author'),
-  musicalKey: text('musical_key'),
-  link: text('link'),
-  notes: text('notes'),
-  createdAt: createdAt(),
-}, (t) => [
-  unique('songs_church_id_uq').on(t.churchId, t.id),
 ])
 
 // ---------------------------------------------------------------------------
