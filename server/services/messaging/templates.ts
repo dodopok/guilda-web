@@ -50,7 +50,9 @@ export const TEMPLATES: Record<MessageKind, TemplateDefinition> = {
     label: 'Cadastro na escala confirmado',
     category: 'UTILITY',
     // Sem "senha", "acesso" ou "login": é aviso de cadastro na escala, não autenticação.
-    body: 'Olá, {{nome}}. Seu cadastro na escala de voluntários de {{igreja}} foi confirmado. Para ver suas tarefas e confirmar presença, use este link individual, válido por 72 horas: {{link}} Se você não reconhece este cadastro, ignore esta mensagem.',
+    // Sem prazo do link e sem "se não reconhece, ignore": a Meta recusou essa combinação
+    // como conteúdo restrito (lembra mensagem de golpe). O link expirado já explica o que fazer.
+    body: 'Olá, {{nome}}. Você agora faz parte da escala de voluntários de {{igreja}}. Suas tarefas e as confirmações de presença ficam no app da escala: {{link}} Qualquer dúvida, fale com a coordenação da igreja.',
     vars: [NOME, IGREJA, v('link', 'link individual', 'https://guilda.anglicanaporto.com.br/convite/Ab12Cd34')],
     secretParam: 2,
   },
