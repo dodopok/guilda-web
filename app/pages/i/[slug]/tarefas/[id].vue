@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ScriptView, Task } from '~/types'
+import type { LiturgyView, Task } from '~/types'
 
 useHead({ title: 'Tarefa' })
 const route = useRoute()
@@ -22,20 +22,26 @@ const isPast = computed(() => (task.value ? new Date(task.value.service.startsAt
 const openSwap = computed(() => task.value?.openSwaps[0] ?? null)
 const location = computed(() => task.value?.service.location ?? info.value?.church.defaultLocation ?? null)
 const dateLabel = computed(() => (task.value ? `${longDate(task.value.service.startsAt, tz.value)} · ${time(task.value.service.startsAt, tz.value)}` : ''))
-const taskScript = shallowRef<ScriptView | null>(null)
+const taskScript = shallowRef<LiturgyView | null>(null)
 watch(() => task.value?.service.id, async (serviceId, _old, onCleanup) => {
   taskScript.value = null
   if (!serviceId) return
   let stale = false
   onCleanup(() => { stale = true })
   try {
-    const script = await capi<ScriptView>(`/scripts/${serviceId}`)
+    const script = await capi<LiturgyView>(`/services/${serviceId}/liturgy`)
     if (!stale) taskScript.value = script
   } catch {
     if (!stale) taskScript.value = null
   }
 }, { immediate: true })
-const ownScriptBlock = computed(() => taskScript.value?.published?.content.blocks.find((block) => block.dutyId === task.value?.duty.id && (!block.personId || block.personId === task.value?.personId)) ?? null)
+// Partes do culto (no Liturgics) que esta tarefa faz.
+const ownParts = computed(() => {
+  const view = taskScript.value
+  if (view?.status !== 'ready') return []
+  return view.items.filter((item) => item.people.some((p) => p.me && p.duty === task.value?.duty.name))
+})
+const ownPartsLabel = computed(() => ownParts.value.map((i) => (i.reference ? `${i.title} (${i.reference})` : i.title)).join(', '))
 const sideGroups = computed(() => [
   { label: 'Próximas', items: (data.value?.tasks ?? []).filter((t) => new Date(t.service.startsAt).getTime() >= Date.now()) },
   { label: 'Já passaram', items: (data.value?.tasks ?? []).filter((t) => new Date(t.service.startsAt).getTime() < Date.now()).reverse() },
@@ -229,7 +235,7 @@ const history = computed(() => {
             />{{ location }}
           </p>
           <p
-            v-if="ownScriptBlock?.reference"
+            v-if="ownParts.length"
             class="row soft"
             style="gap:8px;margin-top:6px"
           >
@@ -237,11 +243,11 @@ const history = computed(() => {
               name="book"
               :weight="2"
               style="width:18px;height:18px"
-            />Você lê <strong>{{ ownScriptBlock.reference }}</strong>
+            />Sua parte: <strong>{{ ownPartsLabel }}</strong>
             <NuxtLink
               :to="link(`/roteiros/${task.service.id}`)"
               class="link"
-            >abrir roteiro</NuxtLink>
+            >ver o meu texto</NuxtLink>
           </p>
           <p
             v-if="task.coworkers.length"

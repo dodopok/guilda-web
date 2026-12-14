@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Duty, Ministry, PersonAdmin } from '~/types'
+import type { Duty, LiturgicsPart, Ministry, PersonAdmin } from '~/types'
 
 useHead({ title: 'Pessoas e funções' })
 const route = useRoute()
@@ -222,11 +222,23 @@ async function saveNew() {
 const dutyId = ref<string | null>(null)
 const duty = computed(() => data.value?.duties.find((d) => d.id === dutyId.value) ?? null)
 const dutyOpen = computed({ get: () => Boolean(dutyId.value), set: (v) => { if (!v) dutyId.value = null } })
-const dform = reactive({ name: '', instructions: '', required: 1, arrival: '' as string | number, musicNotice: false, inScript: true })
+const dform = reactive({ name: '', instructions: '', required: 1, arrival: '' as string | number, musicNotice: false, partKeys: [] as string[] })
 function openDuty(id: string) {
   dutyId.value = id
   const d = data.value?.duties.find((x) => x.id === id)
-  Object.assign(dform, { name: d?.name ?? '', instructions: d?.instructions ?? '', required: d?.defaultRequiredCount ?? 1, arrival: d?.arrivalMinutesBefore ?? '', musicNotice: d?.receivesMusicNotice ?? false, inScript: d?.inScript ?? true })
+  Object.assign(dform, { name: d?.name ?? '', instructions: d?.instructions ?? '', required: d?.defaultRequiredCount ?? 1, arrival: d?.arrivalMinutesBefore ?? '', musicNotice: d?.receivesMusicNotice ?? false, partKeys: [...(d?.partKeys ?? [])] })
+}
+// Partes do culto (do Liturgics) que a função faz. Vazia: função só da escala.
+const liturgicsLinked = computed(() => Boolean(info.value?.church.liturgics?.linked))
+const { data: partsData } = useLazyAsyncData(`liturgics-parts-${route.params.slug}`, () => (liturgicsLinked.value ? capi<{ parts: LiturgicsPart[] }>('/liturgics/parts').catch(() => null) : Promise.resolve(null)), { watch: [liturgicsLinked] })
+const partOptions = computed(() => {
+  const known = partsData.value?.parts ?? []
+  // Partes escolhidas que não estão nos cultos recentes continuam visíveis para poder tirar.
+  const extra = dform.partKeys.filter((k) => !known.some((p) => p.key === k)).map((k) => ({ key: k, title: k.replace(/^(slot|title):/, ''), kind: '' }))
+  return [...known, ...extra]
+})
+function togglePart(key: string) {
+  dform.partKeys = dform.partKeys.includes(key) ? dform.partKeys.filter((k) => k !== key) : [...dform.partKeys, key]
 }
 const qualificationBusy = ref<string | null>(null)
 async function togglePersonQualification(p: PersonAdmin) {
@@ -257,7 +269,7 @@ async function saveDuty() {
   if (!d) return
   try {
     const arrival = dform.arrival === '' ? null : Number(dform.arrival)
-    await capi(`/duties/${d.id}`, { method: 'PATCH', body: { name: dform.name.trim(), instructions: dform.instructions.trim() || null, defaultRequiredCount: Math.max(1, Number(dform.required) || 1), arrivalMinutesBefore: arrival, receivesMusicNotice: dform.musicNotice, inScript: dform.inScript } })
+    await capi(`/duties/${d.id}`, { method: 'PATCH', body: { name: dform.name.trim(), instructions: dform.instructions.trim() || null, defaultRequiredCount: Math.max(1, Number(dform.required) || 1), arrivalMinutesBefore: arrival, receivesMusicNotice: dform.musicNotice, partKeys: dform.partKeys } })
     toast.ok('Função salva. Vale para os próximos cultos criados.')
     dutyId.value = null
     await refresh()
@@ -636,7 +648,7 @@ watch(personId, () => (dataOpen.value = false))
             class="small muted"
             style="margin-top:6px"
           >
-            Coordenação monta escalas e publica; pastor(a) aparece em “Quem prega?” e edita o roteiro. Uma pessoa pode ter os dois, e mais de uma pessoa pode coordenar.
+            Coordenação monta escalas e publica; pastor(a) faz as funções só de pastores (absolvição, eucaristia, bênção). Uma pessoa pode ter os dois, e mais de uma pessoa pode coordenar.
           </p>
         </div>
         <div style="margin-top:14px;border:1.5px solid var(--control);border-radius:14px;overflow:hidden">
@@ -905,12 +917,54 @@ watch(personId, () => (dataOpen.value = false))
             placeholder="a combinar"
           ></label>
         </div>
-        <SwitchRow
-          v-model="dform.inScript"
-          title="Aparece no roteiro do culto"
-          sub="Liga para liturgia, leituras, pregação e louvor. Desliga para apoio (café, mídia, lojinha): fica só na escala."
-          boxed
-        />
+        <div>
+          <p
+            class="strong"
+            style="margin-bottom:4px"
+          >
+            Partes do culto que esta função faz
+          </p>
+          <p
+            class="small muted"
+            style="margin-bottom:8px"
+          >
+            Quem for escalado vê o texto destas partes, tirado do culto preparado no Liturgics. Nenhuma marcada: a função fica só na escala (café, mídia, lojinha).
+          </p>
+          <div
+            v-if="partOptions.length"
+            class="chips"
+          >
+            <button
+              v-for="p in partOptions"
+              :key="p.key"
+              type="button"
+              class="chip"
+              :aria-pressed="dform.partKeys.includes(p.key)"
+              @click="togglePart(p.key)"
+            >
+              <Icon
+                v-if="dform.partKeys.includes(p.key)"
+                name="check"
+                :weight="2.4"
+              />{{ p.title }}
+            </button>
+          </div>
+          <p
+            v-else-if="!liturgicsLinked"
+            class="small soft"
+          >
+            Ligue a igreja ao Liturgics em <NuxtLink
+              :to="link('/coordenacao/configuracoes')"
+              class="link"
+            >Configurações</NuxtLink> para escolher as partes.
+          </p>
+          <p
+            v-else
+            class="small soft"
+          >
+            Nenhum culto recente no Liturgics para mostrar as partes.
+          </p>
+        </div>
         <SwitchRow
           v-model="dform.musicNotice"
           title="Recebe o aviso das músicas"

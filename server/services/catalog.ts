@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Db } from '../db/client'
 import { duties, ministries, qualifications, slots } from '../db/schema'
@@ -23,8 +23,8 @@ export const dutySchema = z.object({
   receivesMusicNotice: z.boolean().default(false),
   defaultRequiredCount: z.number().int().min(1).max(50).default(1),
   includeByDefault: z.boolean().default(true),
-  // Sem valor: aparece no roteiro se não for função de apoio (ver scriptDefault).
-  inScript: z.boolean().optional(),
+  // Partes do culto no Liturgics que a função faz (`slot:first_reading`, `title:confissao`).
+  partKeys: z.array(z.string().trim().min(3).max(200).regex(/^(slot|title):/, 'Parte inválida.')).max(40).optional(),
   // Só a coordenação atribui: não entra sozinha ao aprovar uma inscrição.
   coordinationOnly: z.boolean().optional(),
   active: z.boolean().default(true),
@@ -54,15 +54,6 @@ export async function updateMinistry(db: Db, ctx: ChurchContext, id: string, inp
   return row
 }
 
-// Padrão de "aparece no roteiro": leitura, sermão, presidência e louvor, ou função do mesmo
-// ministério delas (ex.: Liturgia). Café, mídia, lojinha e afins ficam só na escala.
-async function scriptDefault(db: Db, churchId: string, ministryId: string, kind: string) {
-  if (kind !== 'general') return true
-  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(duties)
-    .where(and(eq(duties.churchId, churchId), eq(duties.ministryId, ministryId), inArray(duties.kind, ['reading', 'sermon', 'presiding'])))
-  return (row?.n ?? 0) > 0
-}
-
 export async function createDuty(db: Db, ctx: ChurchContext, input: z.infer<typeof dutySchema>) {
   requireCoordinator(ctx)
   const ministry = await db.query.ministries.findFirst({ where: and(eq(ministries.churchId, ctx.church.id), eq(ministries.id, input.ministryId)) })
@@ -77,7 +68,7 @@ export async function createDuty(db: Db, ctx: ChurchContext, input: z.infer<type
     receivesMusicNotice: input.receivesMusicNotice,
     defaultRequiredCount: input.defaultRequiredCount,
     includeByDefault: input.includeByDefault,
-    inScript: input.inScript ?? await scriptDefault(db, ctx.church.id, input.ministryId, input.kind),
+    partKeys: [...new Set(input.partKeys ?? [])],
     coordinationOnly: input.coordinationOnly ?? input.kind === 'sermon',
     active: input.active,
     position: input.position ?? 0,
@@ -92,7 +83,8 @@ export async function updateDuty(db: Db, ctx: ChurchContext, id: string, input: 
     const ministry = await db.query.ministries.findFirst({ where: and(eq(ministries.churchId, ctx.church.id), eq(ministries.id, input.ministryId)) })
     if (!ministry) throw badRequest('invalid_ministry', 'Ministério inexistente nesta igreja.')
   }
-  const [row] = await db.update(duties).set(input).where(and(eq(duties.churchId, ctx.church.id), eq(duties.id, id))).returning()
+  const values = input.partKeys ? { ...input, partKeys: [...new Set(input.partKeys)] } : input
+  const [row] = await db.update(duties).set(values).where(and(eq(duties.churchId, ctx.church.id), eq(duties.id, id))).returning()
   if (!row) throw notFound('Função')
   await audit(db, { churchId: ctx.church.id, actorAccountId: ctx.accountId, action: 'duty.updated', entityType: 'duty', entityId: id, data: { fields: Object.keys(input) } })
   return row

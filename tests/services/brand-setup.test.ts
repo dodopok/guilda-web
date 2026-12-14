@@ -1,11 +1,10 @@
-import { and, eq, like } from 'drizzle-orm'
+import { eq, like } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { churches, duties, outboundMessages } from '../../server/db/schema'
 import { getLogo, parseLogo, removeLogo, setLogo } from '../../server/services/brand'
 import { publicChurch, updateChurch } from '../../server/services/churches'
 import { applySetupDuties, completeSetup, setupState } from '../../server/services/setup'
 import { remindSilent, scheduleRequest, sendRequestNow, submitAvailability } from '../../server/services/availability'
-import { createScript, createTemplate, getScript, notifyReader, replaceBlocks, updateScript } from '../../server/services/liturgy'
 import { makeChurch, makeService, useDb } from '../helpers'
 
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -75,60 +74,5 @@ describe('lembrete a quem está em silêncio', () => {
     expect(reminders.length).toBe(first.queued + first.blocked)
     expect(again.queued + again.blocked).toBe(first.queued + first.blocked)
     expect(reminders.some((m) => m.personId === f.ana.id)).toBe(false)
-  })
-})
-
-describe('roteiro: pastores, avisos fixos e aviso de leitura', () => {
-  const db = useDb()
-
-  it('pastor edita o rascunho mas não publica; avisos "todo domingo" voltam no próximo roteiro; rito guarda o texto padrão', async () => {
-    const f = await makeChurch(db(), 'porto')
-    const t = await createTemplate(db(), f.coord.ctx, {
-      name: 'Domingo', kind: 'regular',
-      blocks: [
-        { type: 'rite', title: 'Abertura', body: '[texto padrão]', textSource: 'loc_manual', dutyId: f.duties.abertura },
-        { type: 'reading', title: 'Primeira leitura', textSource: 'church', dutyId: f.duties.leitura },
-        { type: 'announcements', title: 'Avisos', textSource: 'church' },
-      ],
-    })
-    const s1 = await makeService(db(), f, '2026-11-08')
-    const s2 = await makeService(db(), f, '2026-11-15')
-    await createScript(db(), f.coord.ctx, s1.id, t.id)
-    const view = await getScript(db(), f.pastor.ctx, s1.id)
-    expect(view.canEdit).toBe(true)
-    expect((view as { canPublish?: boolean }).canPublish).toBe(false)
-    expect(view.draft!.blocks[0]!.data.templateBody).toBe('[texto padrão]')
-    const blocks = view.draft!.blocks.map((b) => ({
-      type: b.type as 'rite' | 'reading' | 'announcements', title: b.title, body: b.body, textSource: b.textSource as 'church', dutyId: b.dutyId, personId: b.personId,
-      data: b.type === 'announcements'
-        ? { items: [{ text: 'Café depois do culto', fixed: true, status: 'ready' as const }, { text: 'Retiro no sábado', fixed: false, status: 'ready' as const }] }
-        : b.type === 'reading' ? { reference: 'Isaías 55.1-9' } : b.data,
-    }))
-    blocks[1]!.personId = f.ana.id
-    await replaceBlocks(db(), f.pastor.ctx, s1.id, { blocks })
-    await expect(replaceBlocks(db(), f.ana.ctx, s1.id, { blocks })).rejects.toMatchObject({ status: 403 })
-    await expect(updateScript(db(), f.pastor.ctx, s1.id, { title: 'Outro' })).rejects.toMatchObject({ status: 403 })
-
-    await createScript(db(), f.coord.ctx, s2.id, t.id)
-    const next = await getScript(db(), f.coord.ctx, s2.id)
-    const avisos = next.draft!.blocks.find((b) => b.type === 'announcements')!
-    expect(avisos.data.items?.map((i) => i.text)).toEqual(['Café depois do culto'])
-
-    // Aviso de leitura: idempotente; mudar a referência permite novo aviso.
-    const reading = (await getScript(db(), f.coord.ctx, s1.id)).draft!.blocks.find((b) => b.type === 'reading')!
-    await notifyReader(db(), f.pastor.ctx, s1.id, reading.id)
-    await notifyReader(db(), f.coord.ctx, s1.id, reading.id)
-    let notices = await db().select().from(outboundMessages).where(and(eq(outboundMessages.kind, 'reading_notice'), eq(outboundMessages.personId, f.ana.id)))
-    expect(notices).toHaveLength(1)
-    expect(notices[0]!.preview).toContain('Isaías 55.1-9')
-    const after = (await getScript(db(), f.coord.ctx, s1.id)).draft!.blocks.find((b) => b.type === 'reading') as { readerNotified?: boolean }
-    expect(after.readerNotified).toBe(true)
-    await expect(notifyReader(db(), f.ana.ctx, s1.id, reading.id)).rejects.toMatchObject({ status: 403 })
-    const changed = blocks.map((b) => (b.type === 'reading' ? { ...b, data: { reference: 'Isaías 55.10-13' } } : b))
-    await replaceBlocks(db(), f.coord.ctx, s1.id, { blocks: changed })
-    const newReading = (await getScript(db(), f.coord.ctx, s1.id)).draft!.blocks.find((b) => b.type === 'reading')!
-    await notifyReader(db(), f.coord.ctx, s1.id, newReading.id)
-    notices = await db().select().from(outboundMessages).where(and(eq(outboundMessages.kind, 'reading_notice'), eq(outboundMessages.personId, f.ana.id)))
-    expect(notices).toHaveLength(2)
   })
 })

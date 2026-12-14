@@ -2,13 +2,14 @@ import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getConfig } from '../config'
 import type { Db, DbOrTx } from '../db/client'
-import { assignments, availabilityRequests, availabilityResponses, churches, consents, outboundMessages, people, qualifications, scheduleMonths, serviceScripts, services, slots, unavailabilities } from '../db/schema'
+import { assignments, availabilityRequests, availabilityResponses, churches, consents, outboundMessages, people, qualifications, scheduleMonths, services, slots, unavailabilities } from '../db/schema'
 import { sha256 } from '../lib/crypto'
 import { badRequest, notFound } from '../lib/errors'
 import { formatDateShort, formatServiceDate, localParts, monthName } from '../lib/time'
 import { firstName } from '../lib/text'
 import { audit } from './audit'
 import { type ChurchContext, type ChurchRow, isCoordinator, requireCoordinator, requirePerson } from './context'
+import { liturgyByService } from './liturgics-bridge'
 import { enqueueMessage } from './messaging/outbox'
 import { TEMPLATES } from './messaging/templates'
 
@@ -186,11 +187,7 @@ export async function getAvailabilityFor(db: Db, ctx: ChurchContext, month: stri
     ? await db.query.availabilityResponses.findFirst({ where: and(eq(availabilityResponses.requestId, req.id), eq(availabilityResponses.personId, target)) })
     : null
   const unavailableSet = new Set(mine.map((m) => m.serviceId))
-  const scripts = svc.length
-    ? await db.select({ serviceId: serviceScripts.serviceId, liturgy: serviceScripts.liturgy }).from(serviceScripts)
-        .where(and(eq(serviceScripts.churchId, ctx.church.id), inArray(serviceScripts.serviceId, svc.map((s) => s.id))))
-    : []
-  const liturgyOf = new Map(scripts.map((r) => [r.serviceId, r.liturgy as { color?: string | null, season?: string | null }]))
+  const liturgyOf = await liturgyByService(ctx.church, svc)
   return {
     month,
     monthLabel: monthName(month),
@@ -205,7 +202,7 @@ export async function getAvailabilityFor(db: Db, ctx: ChurchContext, month: stri
       location: s.location,
       kind: s.kind,
       unavailable: unavailableSet.has(s.id),
-      liturgy: { color: liturgyOf.get(s.id)?.color ?? null, season: liturgyOf.get(s.id)?.season ?? null },
+      liturgy: { color: liturgyOf.get(s.id)?.color ?? null, season: liturgyOf.get(s.id)?.sundayName ?? null },
       // Culto cadastrado depois da última resposta da pessoa.
       isNew: Boolean(response && s.createdAt > response.updatedAt),
     })),

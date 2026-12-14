@@ -29,8 +29,7 @@ export interface Church {
   reminderTime: string
   reminderWindowDays: number
   confirmationDeadlineHours: number
-  liturgicalPrayerBook: string
-  liturgicalReadingType: string
+  liturgics: { linked: boolean, hint: string | null, linkedAt: string | null }
   accentColor: string
   setupCompleted: boolean
 }
@@ -63,7 +62,6 @@ export interface HomeResponse {
   tasks: Task[]
   swapsWaiting: number
   availability: { month: string, monthLabel: string, deadlineAt: string, responded: boolean, respondedAt: string | null }[]
-  nextScript: { serviceId: string, title: string, startsAt: string, color: string | null } | null
   isCoordinator: boolean
   serviceLiturgy: Record<string, { color: string | null, season: string | null, sundayName: string | null }>
   nextMonth: { month: string, monthLabel: string, published: boolean, hasServices: boolean }
@@ -99,7 +97,7 @@ export interface Duty {
   receivesMusicNotice: boolean
   defaultRequiredCount: number
   includeByDefault: boolean
-  inScript: boolean
+  partKeys: string[]
   coordinationOnly: boolean
   active: boolean
   position: number
@@ -209,107 +207,55 @@ export interface MessageRow {
   preview: string
 }
 
-export interface ScriptBlock {
+export type LiturgyPara
+  = | { kind: 'sub', text: string }
+    | { kind: 'rubric', text: string }
+    | { kind: 'say', voice: 'leader' | 'people', lines: string[] }
+
+export interface LiturgyItem {
   id: string
-  position: number
-  type: string
-  title: string
-  body: string | null
-  textSource: string
-  dutyId: string | null
-  personId: string | null
-  data: BlockData
-  responsibles: { personId: string, name: string, status: string, scheduled: boolean }[]
-  songs: Song[]
-  readerNotified?: boolean
-}
-
-export interface BlockData {
-  reference?: string
-  alternatives?: string[]
-  source?: 'estevao' | 'manual'
-  slot?: string
-  songIds?: string[]
-  songKeys?: Record<string, string>
-  responses?: import('#shared/liturgy').ReadingResponses
-  items?: { text: string, ownerPersonId?: string | null, status?: 'draft' | 'ready', fixed?: boolean }[]
-  templateBody?: string | null
-}
-
-export interface Song { id: string, title: string, author: string | null, musicalKey: string | null, link: string | null, notes: string | null }
-
-export interface PublishedBlock {
-  id: string
-  type: string
-  title: string
-  body: string | null
-  textSource: string
-  dutyId: string | null
-  personId: string | null
-  reference: string | null
-  responsibles: { name: string, status: string }[]
-  songs: { title: string, author: string | null, musicalKey: string | null, link: string | null }[]
-  // Anúncio antes e resposta ao final (leituras e salmo), já resolvidos.
-  responses?: { open?: { leader: string, people: string }, close?: { leader: string, people: string } }
-  items: { text: string, owner: string | null, status: string }[]
-}
-
-export interface PublishedContent {
-  title: string
-  service: { id: string, title: string, startsAt: string, localDate: string, time: string, location: string | null }
-  liturgy: { color?: string | null, celebration?: string | null, sundayName?: string | null, season?: string | null, source?: string }
-  liturgicalSource: { source: string, prayerBook?: string, fetchedAt?: string, requestPath?: string }
-  blocks: PublishedBlock[]
-}
-
-export interface ScriptView {
-  service: { id: string, title: string, startsAt: string, localDate: string, time: string, location: string | null, kind: string, status: string }
-  canEdit: boolean
-  canPublish?: boolean
-  canChooseMusic: boolean
-  published: { version: number, publishedAt: string, content: PublishedContent } | null
-  draft: null | {
-    id: string
-    title: string
-    status: string
-    version: number
-    templateId: string | null
-    liturgy: PublishedContent['liturgy']
-    pastoralNote: string | null
-    musicChooser: 'preacher' | 'pastors'
-    updatedAt: string
-    // Modelo de origem; changedSince = o modelo mudou depois de aplicado a este roteiro.
-    template: { id: string, name: string, archived: boolean, changedSince: boolean } | null
-    // Funções escaladas neste culto que nenhum bloco do roteiro mostra.
-    dutiesOutside: { id: string, name: string }[]
-    snapshot: { id: string, source: string, fetchedAt: string, requestPath: string | null, prayerBook: string } | null
-    blocks: ScriptBlock[]
-    hasUnpublishedChanges: boolean
-  }
-  needsReview: { required: boolean, changes: { blockTitle: string, published: string[], current: string[] }[] } | null
-}
-
-export interface LiturgicalSuggestion {
-  date: string
-  sundayName: string | null
-  proper?: string | null
-  season: string | null
-  color: string | null
-  celebration: string | null
-  celebrations: string[]
-  collects: { title: string, text: string }[]
-  readings: { key: string, label: string, reference: string, alternatives: string[] }[]
-}
-
-export interface EditableBlock {
   key: string
-  type: string
   title: string
-  body: string | null
-  textSource: string
-  dutyId: string | null
-  personId: string | null
-  data: BlockData
-  responsibles?: { name: string, status: string }[]
-  songs?: { title: string }[]
+  kind: string
+  subtitle?: string
+  section?: string
+  slot?: string
+  reference?: string
+  preacher?: string
+  songTitle?: string
+  paragraphs: LiturgyPara[]
+  people: { name: string, duty: string, status: string, me: boolean }[]
 }
+
+export interface LiturgyExplanation {
+  date: string
+  title: string
+  summary: string
+  season?: string
+  seasonMeaning?: string
+  color?: string
+  colorSummary?: string
+  celebrationSummary?: string
+}
+
+export interface LiturgySummary { id: string, date: string, time?: string, title: string, day: string, season?: string }
+
+export interface LiturgyGap { dutyId: string, dutyName: string, slotId: string | null, required: number, needed: number, missingKeys: string[] }
+
+interface LiturgyBase { service: { id: string, title: string, startsAt: string, localDate: string, status: string } }
+export type LiturgyView
+  = | (LiturgyBase & { status: 'not_linked' })
+    | (LiturgyBase & { status: 'not_prepared', explanation: LiturgyExplanation | null })
+    | (LiturgyBase & { status: 'ambiguous', explanation: LiturgyExplanation | null, candidates: LiturgySummary[] })
+    | (LiturgyBase & {
+      status: 'ready'
+      manualMatch: boolean
+      liturgics: { id: string, title: string, day: string, color: string | null, date: string, time: string | null, revision: string, updatedAt: string }
+      explanation: LiturgyExplanation | null
+      items: LiturgyItem[]
+      myItemIds: string[]
+      myDuties: string[]
+      gaps: LiturgyGap[]
+    })
+
+export interface LiturgicsPart { key: string, title: string, kind: string }

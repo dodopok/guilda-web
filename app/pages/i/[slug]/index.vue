@@ -291,7 +291,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
                   name="book"
                   :weight="1.9"
                   style="width:20px;height:20px"
-                /><span class="grow">Ver o roteiro deste culto</span><Icon
+                /><span class="grow">Ver o meu texto e o culto</span><Icon
                   name="chevron-right"
                   :weight="2"
                   style="width:18px;height:18px"

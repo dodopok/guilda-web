@@ -34,7 +34,7 @@ defineProps<{ name?: string | null, logo?: string | null, size?: number, inverse
         class="muted door-head__sub"
         style="font-size:13.5px"
       >
-        {{ name ? 'na Guilda' : 'escalas e roteiros de culto' }}
+        {{ name ? 'na Guilda' : 'escalas e liturgia do culto' }}
       </p>
     </div>
     <slot />

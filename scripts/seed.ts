@@ -5,12 +5,11 @@ import './load-env'
 import { eq } from 'drizzle-orm'
 import { closeDb, getDb } from '../server/db/client'
 import { accounts, churches, consents, duties, ministries, people, qualifications, whatsappChannels } from '../server/db/schema'
-import { hashPassword } from '../server/lib/crypto'
+import { encryptSecret, hasEncryptionKey, hashPassword } from '../server/lib/crypto'
 import { addDaysToLocalDate, localParts, weekdayOfLocalDate } from '../server/lib/time'
 import { nameKey } from '../server/lib/text'
 import type { ChurchContext, Role } from '../server/services/context'
 import { scheduleRequest } from '../server/services/availability'
-import { createScript, createSong, createTemplate, setMusic } from '../server/services/liturgy'
 import { assignPerson, publishMonth } from '../server/services/schedule'
 import { createService, createSundayServices, listServices } from '../server/services/worship'
 
@@ -37,20 +36,20 @@ const thisMonth = localParts(now, tz).month
 const [yy, mm] = thisMonth.split('-').map(Number)
 const nextMonth = mm === 12 ? `${yy! + 1}-01` : `${yy}-${String(mm! + 1).padStart(2, '0')}`
 
-interface DutyDef { key: string, ministry: string, name: string, kind?: string, required?: number, arrival?: number | null, music?: boolean, instructions: string, byDefault?: boolean }
+interface DutyDef { key: string, ministry: string, name: string, kind?: string, required?: number, arrival?: number | null, music?: boolean, instructions: string, byDefault?: boolean, parts?: string[] }
 
 const MINISTRIES = ['Liturgia', 'Louvor', 'Mídia', 'Mídias Sociais', 'Café da Manhã', 'Sodalício', 'Serviço Dominical', 'Limpeza', 'Lojinha']
 const DUTIES: DutyDef[] = [
-  { key: 'abertura', ministry: 'Liturgia', name: 'Abertura', arrival: 20, instructions: 'Conduz a abertura e a coleta conforme o roteiro publicado.' },
-  { key: 'confissao', ministry: 'Liturgia', name: 'Confissão', arrival: 20, instructions: 'Conduz a confissão conforme o roteiro.' },
-  { key: 'leitura', ministry: 'Liturgia', name: 'Leitura', kind: 'reading', required: 2, arrival: 20, instructions: 'Lê a passagem indicada no roteiro. Confira a referência antes do culto.' },
-  { key: 'ofertorio', ministry: 'Liturgia', name: 'Ofertório', arrival: 20, instructions: 'Conduz o momento do ofertório.' },
-  { key: 'sermao', ministry: 'Liturgia', name: 'Sermão', kind: 'sermon', arrival: 30, instructions: 'Prega e, normalmente, escolhe as músicas do culto no app.' },
-  { key: 'eucaristia', ministry: 'Liturgia', name: 'Eucaristia', kind: 'presiding', arrival: 30, instructions: 'Preside a eucaristia.' },
-  { key: 'credo', ministry: 'Liturgia', name: 'Credo Apostólico', arrival: 20, instructions: 'Conduz o credo.' },
-  { key: 'avisos', ministry: 'Liturgia', name: 'Avisos', arrival: 20, instructions: 'Lê os avisos organizados no roteiro.' },
-  { key: 'bencao', ministry: 'Liturgia', name: 'Bênção / Envio', arrival: 20, instructions: 'Conduz a bênção e o envio.' },
-  { key: 'louvor', ministry: 'Louvor', name: 'Louvor', kind: 'music', required: 3, arrival: 60, music: true, instructions: 'Ensaia e conduz as músicas escolhidas no app.' },
+  { key: 'abertura', ministry: 'Liturgia', name: 'Abertura', arrival: 20, parts: ['title:acolhida', 'title:coleta pela pureza', 'title:coleta do dia'], instructions: 'Conduz a abertura e a coleta conforme o roteiro publicado.' },
+  { key: 'confissao', ministry: 'Liturgia', name: 'Confissão', arrival: 20, parts: ['title:confissao', 'title:kyrie'], instructions: 'Conduz a confissão conforme o roteiro.' },
+  { key: 'leitura', ministry: 'Liturgia', name: 'Leitura', kind: 'reading', required: 2, arrival: 20, parts: ['slot:first_reading', 'slot:psalm', 'slot:second_reading'], instructions: 'Lê a passagem indicada no roteiro. Confira a referência antes do culto.' },
+  { key: 'ofertorio', ministry: 'Liturgia', name: 'Ofertório', arrival: 20, parts: ['title:ofertorio'], instructions: 'Conduz o momento do ofertório.' },
+  { key: 'sermao', ministry: 'Liturgia', name: 'Sermão', kind: 'sermon', arrival: 30, parts: ['title:sermao', 'slot:gospel'], instructions: 'Prega e, normalmente, escolhe as músicas do culto no app.' },
+  { key: 'eucaristia', ministry: 'Liturgia', name: 'Eucaristia', kind: 'presiding', arrival: 30, parts: ['title:oracao eucaristica'], instructions: 'Preside a eucaristia.' },
+  { key: 'credo', ministry: 'Liturgia', name: 'Credo Apostólico', arrival: 20, parts: ['title:credo apostolico'], instructions: 'Conduz o credo.' },
+  { key: 'avisos', ministry: 'Liturgia', name: 'Avisos', arrival: 20, parts: ['title:avisos'], instructions: 'Lê os avisos organizados no roteiro.' },
+  { key: 'bencao', ministry: 'Liturgia', name: 'Bênção / Envio', arrival: 20, parts: ['title:bencao e despedida'], instructions: 'Conduz a bênção e o envio.' },
+  { key: 'louvor', ministry: 'Louvor', name: 'Louvor', kind: 'music', required: 3, arrival: 60, music: true, parts: ['title:cantico de entrada', 'title:cantico de comunhao'], instructions: 'Ensaia e conduz as músicas escolhidas no app.' },
   { key: 'holyrics', ministry: 'Mídia', name: 'Holyrics', arrival: 30, instructions: 'Projeções na TV durante o culto.' },
   { key: 'redes', ministry: 'Mídias Sociais', name: 'Mídias Sociais', arrival: null, instructions: 'Fotos, vídeos e artes para as redes da igreja.' },
   { key: 'cafe', ministry: 'Café da Manhã', name: 'Café da Manhã', arrival: 45, instructions: 'Prepara café e chá, organiza a mesa, recolhe e lava ao final.' },
@@ -89,8 +88,7 @@ async function makeChurch(slug: string, name: string, peopleDefs: typeof PEOPLE,
   for (const [i, d] of DUTIES.entries()) {
     const [row] = await db.insert(duties).values({
       churchId: church!.id, ministryId: ministryId[d.ministry]!, name: d.name, kind: d.kind ?? 'general', defaultRequiredCount: d.required ?? 1,
-      arrivalMinutesBefore: d.arrival ?? null, receivesMusicNotice: d.music ?? false, instructions: d.instructions, position: i, includeByDefault: d.byDefault ?? true,
-      inScript: (d.kind ?? 'general') !== 'general' || d.ministry === 'Liturgia',
+      arrivalMinutesBefore: d.arrival ?? null, receivesMusicNotice: d.music ?? false, instructions: d.instructions, position: i, includeByDefault: d.byDefault ?? true, partKeys: d.parts ?? [],
     }).returning()
     dutyId[d.key] = row!.id
   }
@@ -148,48 +146,10 @@ await publishMonth(db, coord, thisMonth, { notifyNow: false, justification: 'Esc
 // Coleta do próximo mês: agendada para daqui a 2 dias, prazo em 7 dias.
 await scheduleRequest(db, coord, nextMonth, { sendAt: new Date(now.getTime() + 2 * 86400_000), deadlineAt: new Date(now.getTime() + 7 * 86400_000) })
 
-// Modelos de liturgia. Textos do LOC NÃO são copiados: a coordenação cadastra.
-const LOC = '[Cadastrar aqui o texto do LOC usado pela igreja. Verifique os direitos antes de compartilhar com outras comunidades.]'
-const template = await createTemplate(db, coord, {
-  name: 'Domingo comum',
-  kind: 'regular',
-  description: 'Estrutura recorrente: abertura, músicas, confissão, leituras, sermão, eucaristia, credo, avisos e envio.',
-  blocks: [
-    { type: 'rite', title: 'Abertura', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.abertura },
-    { type: 'collect', title: 'Coleta do dia', body: null, textSource: 'church', dutyId: porto.dutyId.abertura },
-    { type: 'music', title: 'Músicas', textSource: 'church', dutyId: porto.dutyId.louvor },
-    { type: 'rite', title: 'Confissão', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.confissao },
-    { type: 'rite', title: 'Absolvição', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.eucaristia },
-    { type: 'reading', title: 'Primeira leitura', textSource: 'church', dutyId: porto.dutyId.leitura },
-    { type: 'psalm', title: 'Salmo', textSource: 'church', dutyId: porto.dutyId.leitura },
-    { type: 'reading', title: 'Evangelho', textSource: 'church', dutyId: porto.dutyId.leitura },
-    { type: 'rite', title: 'Ofertório', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.ofertorio },
-    { type: 'sermon', title: 'Sermão', textSource: 'church', dutyId: porto.dutyId.sermao },
-    { type: 'rite', title: 'Eucaristia', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.eucaristia },
-    { type: 'rite', title: 'Credo Apostólico', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.credo },
-    { type: 'announcements', title: 'Avisos', textSource: 'church', dutyId: porto.dutyId.avisos },
-    { type: 'rite', title: 'Bênção e envio', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.bencao },
-  ],
-})
-await createTemplate(db, coord, {
-  name: 'Culto curto',
-  kind: 'short',
-  description: 'Liturgia intencionalmente curta, terminando nos avisos.',
-  blocks: [
-    { type: 'rite', title: 'Abertura', body: LOC, textSource: 'loc_manual', dutyId: porto.dutyId.abertura },
-    { type: 'music', title: 'Músicas', textSource: 'church', dutyId: porto.dutyId.louvor },
-    { type: 'reading', title: 'Leitura', textSource: 'church', dutyId: porto.dutyId.leitura },
-    { type: 'sermon', title: 'Sermão', textSource: 'church', dutyId: porto.dutyId.sermao },
-    { type: 'announcements', title: 'Avisos', textSource: 'church', dutyId: porto.dutyId.avisos },
-  ],
-})
-const songA = await createSong(db, coord, { title: 'Cântico de exemplo A', author: 'Autor fictício', musicalKey: 'D' })
-const songB = await createSong(db, coord, { title: 'Cântico de exemplo B', author: 'Autor fictício', musicalKey: 'G' })
-await createSong(db, coord, { title: 'Cântico de exemplo C', musicalKey: 'C' })
-const firstFuture = current.find((s) => s.startsAt > now) ?? current[current.length - 1]
-if (firstFuture) {
-  await createScript(db, coord, firstFuture.id, template.id)
-  await setMusic(db, coord, firstFuture.id, { songIds: [songA.id, songB.id] })
+// Ligação com o Liturgics simulado (`pnpm liturgics:mock`), que aceita qualquer código lgi_.
+if (hasEncryptionKey()) {
+  const demoKey = `lgi_${'d'.repeat(43)}`
+  await db.update(churches).set({ liturgicsKey: encryptSecret(demoKey), liturgicsKeyHint: demoKey.slice(-4), liturgicsLinkedAt: new Date() }).where(eq(churches.slug, 'porto'))
 }
 
 // Segunda igreja fictícia, para demonstrar o isolamento.

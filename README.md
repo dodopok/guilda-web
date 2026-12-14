@@ -1,6 +1,6 @@
 # Guilda Web
 
-Escalas, confirmações, lembretes pelo WhatsApp e roteiros de culto para igrejas. A primeira comunidade é a Anglicana Porto; cada igreja tem seus dados isolados das demais.
+Escalas, confirmações, lembretes pelo WhatsApp e a liturgia de cada parte do culto (vinda do Liturgics) para igrejas. A primeira comunidade é a Anglicana Porto; cada igreja tem seus dados isolados das demais.
 
 - Interface em Vue e Nuxt 4 (português, pensada para o celular).
 - API HTTP versionada em `/api/v1` (Nitro, TypeScript), pronta para um futuro app Flutter — ver [docs/api.md](docs/api.md) e [docs/openapi.json](docs/openapi.json).
@@ -27,7 +27,7 @@ pnpm worker                    # em outro terminal: tarefas agendadas e envio da
 
 Para não abrir dois terminais em desenvolvimento, use `WORKER_INLINE=true` no `.env`: o próprio `pnpm dev` roda o ciclo do trabalhador (ignorado em produção).
 
-Para ver a integração com o Estêvão sem chave real, rode `pnpm estevao:mock` e use `ESTEVAO_API_URL=http://localhost:4010` e `ESTEVAO_API_KEY=local-mock`. O servidor simulado imita o contrato real com dados fictícios.
+Para ver a liturgia sem o Liturgics real, rode `pnpm liturgics:mock` e use `LITURGICS_API_URL=http://localhost:4011`. O servidor simulado imita a integração do Liturgics com dados fictícios, e o seed já liga a igreja "porto" a ele.
 
 ### Acessos de exemplo (somente dados fictícios locais)
 

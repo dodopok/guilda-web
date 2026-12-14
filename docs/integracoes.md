@@ -64,47 +64,30 @@ Se a Meta ainda recategorizar o convite, a saída é transformá-lo em aviso sem
 
 Até esses itens serem comprovados e registrados na tela "Canal do WhatsApp", a integração fica **implementada e testada por contrato, mas não validada com a Meta**.
 
-## Estêvão (API v2)
+## Liturgics (a liturgia do culto)
 
-### Contrato
+A Guilda guarda **quem** serve; o Liturgics guarda **o que** se diz. A Guilda não tem mais roteiro,
+modelos, repertório nem chave do Estêvão: toda a liturgia vem da nuvem do Liturgics (Liturgics+), que
+por sua vez busca no Estêvão o "Sobre este domingo" e as datas-chave do ano.
 
-Conferido na instância `https://api.caminhoanglicano.com.br` com uma chave de teste (contrato publicado em `/api-docs/v2/swagger.yaml`):
-
-- `GET /api/v2/days/:data?book=…&service=eucharist&reading_type=complementary|semicontinuous&include=readings,readings.alternatives,collect.text,celebrations`, cabeçalho `X-API-Key`. `book` é obrigatório na v2 (sem padrão silencioso) e vem da configuração da igreja.
-- Resposta `{ data, meta }`: `season.name`, `color`, `sunday_name`, `celebration`, `celebrations[]`, `collect[]` (`title`, `kind`, `text`) e `readings[]` como **lista com `slot`** (`first_reading`, `psalm`, `second_reading`, `gospel`…), `reference` e `alternatives`. Slots desconhecidos entram como "Leitura".
-- Nunca pedimos `readings.text`: o texto bíblico não trafega nem é guardado.
-- `GET /api/v2/prayer-books?lang=pt-BR` alimenta a escolha do livro em Configurações (guardado em memória por uma hora).
-- Erros `application/problem+json` com `code` estável (`UNKNOWN_PRAYER_BOOK`, `RATE_LIMITED`, `MISSING_API_KEY`…) viram mensagens em português.
-- Observado na instância (difere do texto do desenho da v2): a cor vem em português (`verde`), e chave inválida responde `401 MISSING_API_KEY` em vez de um código próprio. A Guilda aceita cor em inglês ou português.
-- `reading_type` não aparece no swagger de `/days/:data`, mas é aceito: com `complementary` e `semicontinuous` a primeira leitura e o salmo mudam como esperado.
-
-Conferência manual, sem gravar nada: `ESTEVAO_API_URL=… ESTEVAO_API_KEY=… npx tsx scripts/estevao-check.ts 2026-10-11 loc_2015 complementary`.
-
-### Comportamento na Guilda
-
-- A coordenação busca as sugestões do dia do culto; a resposta é validada e guardada como **foto** (`liturgical_snapshots`) com caminho da consulta e horário, sem a chave.
-- Ela escolhe a coleta e **quantas leituras quiser** (inclusive alternativas); cada leitura vira um bloco com referência, função e pessoa próprias. A pessoa atribuída a cada posição de leitura é mantida ao reaplicar.
-- A coleta é guardada para uso da própria igreja.
-- A versão publicada do roteiro copia os dados escolhidos e a foto usada; nova resposta do Estêvão não altera o publicado.
-- Em falha (sem configuração, rede, HTTP, formato, limite de consultas), a tela explica, oferece a última foto guardada e o preenchimento manual. Escala, lembretes e confirmações não dependem do Estêvão.
-- `pnpm estevao:mock` sobe um servidor local com o mesmo contrato v2 e dados fictícios.
-
-### Não validado
-
-1. Cobertura de datas do livro escolhido para os meses de uso e festas transferidas.
-2. **Direitos de exibição e redistribuição** dos textos do LOC (coleta e ritos) e dos textos bíblicos. Por isso: textos do LOC ficam restritos à igreja que os cadastrou, os modelos de exemplo têm apenas marcadores, e não há cópia de modelos entre igrejas. Confirmar com os detentores dos direitos antes de oferecer modelos a outras comunidades.
-
-## Busca de músicas (Cifra Club)
-
-Quem escolhe as músicas busca no repertório da igreja e, na mesma caixa, no Cifra Club.
-
-- **Como funciona:** o servidor consulta o serviço de sugestões que a caixa de busca do próprio site usa (`SONG_SEARCH_URL`, padrão `https://solr.sscdn.co/cc/c1`). **Não é uma API oficial nem documentada**: pode mudar ou sair do ar sem aviso. Se falhar, a tela avisa e o repertório continua funcionando. `SONG_SEARCH_URL` vazio desliga a busca.
-- **O que sai e o que fica:** sai só o texto digitado. Ficam só título, artista e o link da cifra (montado a partir de partes validadas). Letra e acordes nunca são buscados nem guardados. Resultados ficam 10 minutos em memória; limite de 60 buscas por minuto por IP.
-- **Tom original:** não vem na busca. Ao adicionar uma música do Cifra Club (no roteiro ou no Repertório), o servidor tenta abrir a página da cifra e lê **só** o trecho do tom (`#cifra_tom`, ex.: "tom: G"); letra e acordes são descartados na hora e nada da página é guardado. Só preenche quando o repertório ainda não tem tom. Há também o botão "Ler tom da cifra" para tentar de novo. `SONG_KEY_PAGE_BASE` vazio desliga. **Em 23–24/09/2026 a página recusava servidores (403 da CDN) a partir do ambiente de desenvolvimento; não foi possível testar do Railway.** Quando recusa, a tela avisa e o tom é digitado olhando a cifra (dá para guardar o digitado como tom original).
-- **Tom do culto:** cada roteiro guarda o tom de cada música (`songKeys` no bloco de músicas); sem tom escolhido, vale o original. O aviso ao louvor e o roteiro publicado usam o tom do culto; mudar só o tom gera um novo aviso.
-- **Testes:** o Estêvão simulado (`pnpm estevao:mock`) também responde a busca em `/cc/` com dados fictícios.
-- **Não validado:** termos de uso do Cifra Club para o serviço de sugestões e para a leitura do tom; se a leitura do tom funciona a partir do Railway. Se a igreja preferir não usar, basta deixar `SONG_SEARCH_URL` vazio.
-
-## Roteiro, músicas e avisos
-
-Roteiro montado no app a partir de modelo, escala e Estêvão; revisão pastoral informal (nota da pastoral, sem bloqueio); publicação versionada pela coordenação; leitura no celular; exportação em HTML imprimível, texto e JSON. Músicas ficam no repertório da igreja (sem letras, só título, autor, tom original e link), com tom próprio em cada culto, e o aviso individual vai só às pessoas escaladas em funções marcadas para recebê-lo. Envio automático do roteiro e publicação em grupos continuam fora do primeiro lançamento.
+- **Ligar:** no Liturgics, quem é dono da paróquia abre Configurações › Conta e plano › Guilda e cria
+  um código `lgi_…`. Na Guilda, Configurações › Liturgia, a coordenação cola o código. Ele fica cifrado
+  (`churches.liturgics_key`); só os 4 últimos caracteres aparecem. Desligar no Liturgics corta o acesso
+  na hora.
+- **O que a Guilda lê:** `GET /v1/integration/services?from&to` (cultos preparados),
+  `/services/:id` (partes com o texto), `/parts` (partes que a paróquia usa), `/explanation/:date`
+  ("Sobre este domingo") e `/key-dates/:year`. Contrato: `services/api/README.md` do Liturgics,
+  "Integração com a Guilda". Endereço em `LITURGICS_API_URL`.
+- **Funções ↔ partes:** cada função diz as partes que faz (`duties.part_keys`: `slot:first_reading`,
+  `title:confissao`…). Ao ligar, a Guilda sugere as partes das funções que ainda não têm nenhuma e cria
+  as funções só de pastores que faltarem (Absolvição, Eucaristia: preside/serve, Bênção e despedida),
+  habilitando quem tem papel de pastor.
+- **Quem faz cada parte:** uma pessoa na função faz todas as partes dela; com mais pessoas, a 1ª parte
+  presente no culto vai para a 1ª pessoa escalada, a 2ª para a 2ª. Parte sem pessoa aparece como falta
+  para a coordenação, com o botão "Uma vaga por parte".
+- **Culto ↔ culto:** escolhido à mão (`services.liturgics_service_id`), senão o do mesmo dia e hora,
+  senão o único do dia; com dois no dia, a coordenação escolhe.
+- **Quem vê:** toda a equipe vê o culto inteiro; os nomes das outras pessoas só depois de publicar a
+  escala do mês.
+- **Local e testes:** `pnpm liturgics:mock` sobe um Liturgics simulado (dados fictícios, aceita qualquer
+  `lgi_`); o seed liga a igreja "porto" a ele.

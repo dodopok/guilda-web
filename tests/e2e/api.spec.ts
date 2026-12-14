@@ -31,7 +31,7 @@ test.describe('API v1: contrato e segurança', () => {
 
   test('escrita com cookie de outra origem é recusada (CSRF)', async ({ request }) => {
     await request.post('/api/v1/auth/login', { data: { login: PHONES.coord, password: PASSWORD } })
-    const res = await request.post('/api/v1/churches/porto/songs', { data: { title: 'X' }, headers: { Origin: 'https://atacante.example' } })
+    const res = await request.put('/api/v1/churches/porto/liturgics', { data: { key: 'x' }, headers: { Origin: 'https://atacante.example' } })
     expect(res.status()).toBe(403)
     expect((await res.json()).error.code).toBe('csrf_rejected')
   })
