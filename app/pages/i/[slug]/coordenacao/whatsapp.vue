@@ -187,6 +187,22 @@ async function save() {
     saving.value = false
   }
 }
+// Modelo com texto novo (v2): mantém as mesmas variáveis, então dá para trocar o nome
+// a qualquer momento depois que o novo for aprovado no YCloud.
+const switching = ref<string | null>(null)
+async function useNewTemplate(t: TemplateRow) {
+  switching.value = t.kind
+  try {
+    await capi('/whatsapp', { method: 'PATCH', body: { templates: { [t.kind]: { name: t.defaultName, language: t.language, status: 'approved' } } } })
+    toast.ok(`Pronto: as próximas mensagens usam ${t.defaultName}.`)
+    await refresh()
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    switching.value = null
+  }
+}
+
 async function saveAndNext() {
   if (await save()) selectedStep.value = Math.min(4, currentStep.value + 1)
 }
@@ -637,9 +653,27 @@ async function enableRealSending() {
                 >
                   O provedor rejeitou este modelo. Confira categoria e variáveis acima e envie de novo com o texto atual.
                 </p>
+                <div
+                  v-if="t.name !== t.defaultName"
+                  class="panel panel--soft stack-sm"
+                  style="padding:12px 14px"
+                >
+                  <p class="small">
+                    Este modelo tem um texto novo, com o nome <code class="mono">{{ t.defaultName }}</code>. Hoje as mensagens saem pelo <code class="mono">{{ t.name }}</code>. Cadastre o novo no YCloud com o texto e as variáveis abaixo e, quando ele aparecer como aprovado, toque no botão. As variáveis são as mesmas, então nada quebra na troca.
+                  </p>
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    style="align-self:flex-start"
+                    :disabled="switching === t.kind"
+                    @click="useNewTemplate(t)"
+                  >
+                    {{ switching === t.kind ? 'Trocando…' : 'O novo foi aprovado: usar agora' }}
+                  </button>
+                </div>
                 <dl class="tplmeta">
-                  <dt>Nome</dt>
-                  <dd><code class="mono">{{ t.name }}</code></dd>
+                  <dt>{{ t.name !== t.defaultName ? 'Nome novo' : 'Nome' }}</dt>
+                  <dd><code class="mono">{{ t.defaultName }}</code></dd>
                   <dt>Categoria</dt>
                   <dd>{{ t.category === 'AUTHENTICATION' ? 'Autenticação (Authentication)' : t.category === 'MARKETING' ? 'Marketing' : 'Utilidade (Utility)' }}</dd>
                   <dt>Idioma</dt>

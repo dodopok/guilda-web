@@ -34,6 +34,8 @@ Lições da primeira submissão (convite e senha rejeitados; YCloud recusou `{{1
 - Códigos nunca aparecem no painel, nem em simulação. Fora de produção, o código simulado vai só para o log do servidor.
 - A migração `0005` voltou para "rascunho" a situação dos modelos guardada nas igrejas: os textos mudaram e precisam ser submetidos de novo.
 
+**Versão 2 (dez/2026).** Na Porto a Meta pôs `guilda_convite`, `guilda_leitura`, `guilda_escala_alterada` e `guilda_aviso_coordenacao` em Marketing. Os substitutos são `guilda_cadastro_aprovado_v2`, `guilda_leitura_v2`, `guilda_escala_alterada_v2` e `guilda_aviso_coordenacao_v2`, todos de utilidade: falam de uma tarefa ou cadastro específico da pessoa, sem tom de convite, e **nenhum termina em variável** (o link fica no meio da frase, como o YCloud recomenda). Cada um mantém exatamente as variáveis e a ordem do antigo, então a igreja troca o nome em Configurações › WhatsApp quando o novo for aprovado, sem janela de mensagens quebradas.
+
 Se a Meta ainda recategorizar o convite, a saída é transformá-lo em aviso sem link (a pessoa entra pelo site com o celular e recebe um código), o que não exige mudança no banco.
 
 ## WhatsApp (Cloud API direta)
