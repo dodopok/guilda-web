@@ -65,7 +65,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'post', path: `${C}/enrollments`, summary: 'Abrir inscrição com prazo (e, opcionalmente, o mês das indisponibilidades)', auth: 'coordinator', body: enrollmentInputSchema },
   { method: 'patch', path: `${C}/enrollments/{id}`, summary: 'Estender o prazo, encerrar (closed=true) ou reabrir (closed=false)', auth: 'coordinator', body: enrollmentUpdateSchema },
   { method: 'get', path: `${C}/enrollments/{id}/requests`, summary: 'Pedidos da inscrição com as funções sugeridas', auth: 'coordinator' },
-  { method: 'post', path: `${C}/enrollment-requests/{id}/approve`, summary: 'Aprovar: cria ou completa a pessoa, registra funções, autorização e indisponibilidades e manda o convite', auth: 'coordinator', body: approveSchema },
+  { method: 'post', path: `${C}/enrollment-requests/{id}/approve`, summary: 'Aprovar: cria a pessoa ou renova as funções dela (sai das não marcadas, exceto as só da coordenação), registra autorização e indisponibilidades e manda o convite', auth: 'coordinator', body: approveSchema },
   { method: 'post', path: `${C}/enrollment-requests/{id}/reject`, summary: 'Recusar um pedido', auth: 'coordinator' },
   { method: 'post', path: `${C}/enrollment-requests/{id}/reopen`, summary: 'Desfazer uma recusa', auth: 'coordinator' },
   // Pessoas
