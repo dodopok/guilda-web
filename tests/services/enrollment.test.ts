@@ -90,16 +90,25 @@ describe('inscrição aberta de voluntários', () => {
     await expect(approveEnrollmentRequest(db(), f.coord.ctx, req.id, { dutyIds: [] })).rejects.toMatchObject({ status: 409 })
   })
 
-  it('mesmo WhatsApp de quem já está cadastrado completa essa pessoa sem duplicar', async () => {
+  it('mesmo WhatsApp de quem já está cadastrado renova as funções dessa pessoa sem duplicar', async () => {
     const { f, e } = await setup()
+    // Ana já faz leitura, abertura e café; a coordenação também a pôs no Sermão.
+    await db().insert(qualifications).values({ churchId: f.church.id, personId: f.ana.id, dutyId: f.duties.sermao! }).onConflictDoNothing()
     await submitEnrollment(db(), e.code, { displayName: 'Ana L.', phone: f.ana.phone!, ministryIds: [f.ministries['Mídia']!], consent: true }, NOW)
     const req = (await listEnrollmentRequests(db(), f.coord.ctx, e.id)).requests[0]!
     expect(req.existingPerson?.id).toBe(f.ana.id)
-    expect(req.suggestedDutyIds).toEqual(expect.arrayContaining([f.duties.leitura, f.duties.holyrics]))
-    const res = await approveEnrollmentRequest(db(), f.coord.ctx, req.id, { dutyIds: req.suggestedDutyIds })
+    expect(req.existingPerson?.dutyIds).toEqual(expect.arrayContaining([f.duties.leitura, f.duties.cafe, f.duties.sermao]))
+    // Vem marcado o que é da área escolhida e o que só a coordenação atribui; a leitura não.
+    expect(req.suggestedDutyIds).toEqual(expect.arrayContaining([f.duties.holyrics, f.duties.sermao]))
+    expect(req.suggestedDutyIds).not.toContain(f.duties.leitura)
+
+    const res = await approveEnrollmentRequest(db(), f.coord.ctx, req.id, { dutyIds: [f.duties.holyrics!] })
     expect(res).toMatchObject({ personId: f.ana.id, created: false })
+    expect([...res.removedDutyIds].sort()).toEqual([f.duties.leitura, f.duties.abertura, f.duties.cafe].sort())
     // Ana já tem conta: sem convite.
     expect(res.invite.sent).toBe(false)
+    const quals = (await db().select().from(qualifications).where(eq(qualifications.personId, f.ana.id))).map((q) => q.dutyId)
+    expect(quals.sort()).toEqual([f.duties.holyrics, f.duties.sermao].sort())
     const anas = await db().select().from(people).where(eq(people.phoneE164, f.ana.phone!))
     expect(anas).toHaveLength(1)
   })

@@ -43,7 +43,7 @@ const { data, refresh } = await useAsyncData(`enrollments-${route.params.slug}`,
     capi<{ enrollments: Enrollment[] }>('/enrollments'),
     capi<{ ministries: Ministry[], duties: Duty[] }>('/catalog'),
   ])
-  return { enrollments: list.enrollments, ministries: catalog.ministries, duties: catalog.duties.filter((d) => d.active) }
+  return { enrollments: list.enrollments, ministries: catalog.ministries, duties: catalog.duties.filter((d) => d.active), allDuties: catalog.duties }
 })
 
 const selectedId = ref<string | null>(null)
@@ -78,17 +78,36 @@ const tab = ref<'pending' | 'approved' | 'rejected'>('pending')
 const visible = computed(() => requests.value.filter((r) => r.status === tab.value))
 const countOf = (status: EnrollmentRequest['status']) => requests.value.filter((r) => r.status === status).length
 
+// A inscrição é a renovação do ano: quem já está na Guilda deixa as funções
+// que não vierem marcadas. As que só a coordenação atribui ficam.
+function droppedDuties(r: EnrollmentRequest) {
+  if (!r.existingPerson || r.status !== 'pending') return []
+  const keep = chosen[r.id] ?? new Set<string>()
+  return r.existingPerson.dutyIds
+    .map((id) => data.value?.allDuties.find((d) => d.id === id))
+    .filter((d): d is Duty => !!d && !d.coordinationOnly && !keep.has(d.id))
+}
 const ministryName = (id: string) => data.value?.ministries.find((m) => m.id === id)?.name ?? ''
 // Funções agrupadas por ministério: primeiro as áreas que a pessoa escolheu.
 function groupsFor(r: EnrollmentRequest) {
   const all = (data.value?.ministries ?? [])
     .map((m) => ({ m, duties: (data.value?.duties ?? []).filter((d) => d.ministryId === m.id) }))
     .filter((g) => g.duties.length)
-  const picked = all.filter((g) => r.ministryIds.includes(g.m.id))
-  const others = all.filter((g) => !r.ministryIds.includes(g.m.id))
+  // Também à vista: as áreas onde a pessoa já serve, para dar para manter o que ela já faz.
+  const current = new Set(r.status === 'pending' ? (r.existingPerson?.dutyIds ?? []) : [])
+  const shown = (g: { m: Ministry, duties: Duty[] }) => r.ministryIds.includes(g.m.id) || g.duties.some((d) => current.has(d.id))
+  const picked = all.filter(shown)
+  const others = all.filter((g) => !shown(g))
   return { picked, others }
 }
 function toggleDuty(requestId: string, dutyId: string) {
+  // O que só a coordenação atribui e a pessoa já faz não sai pela inscrição.
+  const r = requests.value.find((x) => x.id === requestId)
+  const d = data.value?.duties.find((x) => x.id === dutyId)
+  if (d?.coordinationOnly && r?.existingPerson?.dutyIds.includes(dutyId)) {
+    toast.error(`${d.name} só a coordenação tira, em Pessoas e funções. A inscrição mantém.`)
+    return
+  }
   const next = new Set(chosen[requestId] ?? [])
   if (next.has(dutyId)) next.delete(dutyId)
   else next.add(dutyId)
@@ -104,10 +123,11 @@ async function approve(r: EnrollmentRequest) {
   }
   busyId.value = r.id
   try {
-    const res = await capi<{ created: boolean, invite: { sent: boolean, blockedReason: string | null } }>(`/enrollment-requests/${r.id}/approve`, { method: 'POST', body: { dutyIds } })
+    const res = await capi<{ created: boolean, removedDutyIds: string[], invite: { sent: boolean, blockedReason: string | null } }>(`/enrollment-requests/${r.id}/approve`, { method: 'POST', body: { dutyIds } })
     const first = r.displayName.split(/\s+/)[0]
-    if (r.existingPerson?.hasAccount) toast.ok(`Funções de ${first} atualizadas. Já tinha acesso, então não vai convite.`)
-    else if (res.invite.sent) toast.ok(`${first} entrou na equipe. O convite foi para o WhatsApp.`)
+    const removed = res.removedDutyIds?.length ? ` Saiu de ${plural(res.removedDutyIds.length, 'função', 'funções')}.` : ''
+    if (r.existingPerson?.hasAccount) toast.ok(`Funções de ${first} renovadas.${removed} Já tinha acesso, então não vai convite.`)
+    else if (res.invite.sent) toast.ok(`${first} entrou na equipe.${removed} O convite foi para o WhatsApp.`)
     else toast.ok(`${first} entrou na equipe. O convite não saiu agora: veja em Mensagens.`)
     await Promise.all([loadRequests(), refresh(), refreshInfo()])
   } catch (e) {
@@ -525,7 +545,14 @@ const areasWithDuties = computed(() => (data.value?.ministries ?? []).filter((m)
                 class="small"
                 style="margin-top:4px;color:var(--info)"
               >
-                Já está na Guilda como {{ r.existingPerson.displayName }}. Aprovar acrescenta as funções marcadas.
+                Já está na Guilda como {{ r.existingPerson.displayName }}. A inscrição renova as funções: fica só com as marcadas.
+              </p>
+              <p
+                v-if="droppedDuties(r).length"
+                class="small"
+                style="margin-top:4px;color:var(--wait-ink)"
+              >
+                Ao aprovar, deixa de fazer: <strong>{{ droppedDuties(r).map((d) => d.name).join(', ') }}</strong>. Marque abaixo se deve continuar.
               </p>
             </div>
           </div>

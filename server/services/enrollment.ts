@@ -221,7 +221,9 @@ export async function listEnrollmentRequests(db: Db, ctx: ChurchContext, enrollm
         decidedAt: r.decidedAt,
         // Já existe alguém com este WhatsApp na igreja: aprovar completa o cadastro dessa pessoa.
         existingPerson: person ? { id: person.id, displayName: person.displayName, hasAccount: Boolean(person.accountId), dutyIds: current } : null,
-        suggestedDutyIds: [...new Set([...current, ...suggestedDuties(r.ministryIds, ds)])],
+        // Renovação: sugere as funções abertas das áreas escolhidas; das atuais, só mantém
+        // marcadas as da coordenação (as demais saem se não forem marcadas de novo).
+        suggestedDutyIds: [...new Set([...current.filter((id) => ds.find((d) => d.id === id)?.coordinationOnly), ...suggestedDuties(r.ministryIds, ds)])],
       }
     }),
   }
@@ -261,6 +263,21 @@ export async function approveEnrollmentRequest(db: Db, ctx: ChurchContext, reque
 
     if (dutyIds.length) {
       await tx.insert(qualifications).values(dutyIds.map((dutyId) => ({ churchId: ctx.church.id, personId, dutyId }))).onConflictDoNothing()
+    }
+    // A inscrição é a renovação do ano: quem já servia fica só com o que foi marcado agora.
+    // Funções só da coordenação (sermão, bênção, credo e avisos de ministro leigo, as de
+    // pastor) não vêm da inscrição e ficam como estão.
+    let removedDutyIds: string[] = []
+    if (!created) {
+      const current = await tx.select({ dutyId: qualifications.dutyId, coordinationOnly: duties.coordinationOnly }).from(qualifications)
+        .innerJoin(duties, and(eq(duties.churchId, qualifications.churchId), eq(duties.id, qualifications.dutyId)))
+        .where(and(eq(qualifications.churchId, ctx.church.id), eq(qualifications.personId, personId)))
+      removedDutyIds = current.filter((q) => !q.coordinationOnly && !dutyIds.includes(q.dutyId)).map((q) => q.dutyId)
+      if (removedDutyIds.length) {
+        await tx.delete(qualifications).where(and(
+          eq(qualifications.churchId, ctx.church.id), eq(qualifications.personId, personId), inArray(qualifications.dutyId, removedDutyIds),
+        ))
+      }
     }
 
     const now = new Date()
@@ -307,9 +324,9 @@ export async function approveEnrollmentRequest(db: Db, ctx: ChurchContext, reque
       .where(eq(enrollmentRequests.id, req.id))
     await audit(tx, {
       churchId: ctx.church.id, actorAccountId: ctx.accountId, action: 'enrollment.approved', entityType: 'person', entityId: personId,
-      data: { requestId: req.id, created, dutyIds, unavailable: unavailableCount },
+      data: { requestId: req.id, created, dutyIds, removedDutyIds, unavailable: unavailableCount },
     })
-    return { personId, created, hasAccount: Boolean(person.accountId) }
+    return { personId, created, hasAccount: Boolean(person.accountId), removedDutyIds }
   })
 
   let invite: { sent: boolean, blockedReason: string | null } = { sent: false, blockedReason: null }
@@ -317,7 +334,7 @@ export async function approveEnrollmentRequest(db: Db, ctx: ChurchContext, reque
     const sent = await createInvite(db, ctx, result.personId)
     invite = { sent: !sent.blockedReason, blockedReason: sent.blockedReason ?? null }
   }
-  return { personId: result.personId, created: result.created, invite }
+  return { personId: result.personId, created: result.created, removedDutyIds: result.removedDutyIds, invite }
 }
 
 export async function rejectEnrollmentRequest(db: Db, ctx: ChurchContext, requestId: string) {
