@@ -43,11 +43,14 @@ const LINK = v('link', 'link no app', 'https://guilda.anglicanaporto.com.br/i/an
 export const TEMPLATES: Record<MessageKind, TemplateDefinition> = {
   invite: {
     kind: 'invite',
-    defaultName: 'guilda_convite',
-    label: 'Boas-vindas à escala',
+    // v2: a Meta classificou o guilda_convite como marketing. Este responde a um cadastro
+    // (inscrição aprovada ou feito pela coordenação), não termina em variável e mantém as
+    // mesmas variáveis, então o nome antigo continua funcionando até a troca.
+    defaultName: 'guilda_cadastro_aprovado',
+    label: 'Cadastro na escala confirmado',
     category: 'UTILITY',
     // Sem "senha", "acesso" ou "login": é aviso de cadastro na escala, não autenticação.
-    body: 'Olá, {{nome}}! A coordenação de {{igreja}} incluiu você na escala de voluntários pela Guilda. Por este link você vê suas tarefas e confirma presença (vale por 72 horas): {{link}}',
+    body: 'Olá, {{nome}}. Seu cadastro na escala de voluntários de {{igreja}} foi confirmado. Para ver suas tarefas e confirmar presença, use este link individual, válido por 72 horas: {{link}} Se você não reconhece este cadastro, ignore esta mensagem.',
     vars: [NOME, IGREJA, v('link', 'link individual', 'https://guilda.anglicanaporto.com.br/convite/Ab12Cd34')],
     secretParam: 2,
   },
@@ -95,10 +98,10 @@ export const TEMPLATES: Record<MessageKind, TemplateDefinition> = {
   },
   schedule_change: {
     kind: 'schedule_change',
-    defaultName: 'guilda_escala_alterada',
+    defaultName: 'guilda_escala_alterada_v2',
     label: 'Aviso de alteração na escala',
-    category: 'MARKETING',
-    body: 'Olá, {{primeiro_nome}}! A escala de {{mes}} em {{igreja}} foi alterada. Suas tarefas agora: {{tarefas}}. Veja no app: {{link}} para ver detalhes.',
+    category: 'UTILITY',
+    body: 'Olá, {{primeiro_nome}}. Sua escala de {{mes}} em {{igreja}} foi alterada. Suas tarefas agora: {{tarefas}}. Confira e confirme em {{link}} pelo app da escala.',
     vars: [PRIMEIRO_NOME, v('mes', 'mês', 'outubro'), IGREJA, v('tarefas', 'tarefas', 'dom 11/10: Leitura'), LINK],
   },
   swap_invite: {
@@ -119,18 +122,18 @@ export const TEMPLATES: Record<MessageKind, TemplateDefinition> = {
   },
   reading_notice: {
     kind: 'reading_notice',
-    defaultName: 'guilda_leitura',
+    defaultName: 'guilda_leitura_v2',
     label: 'Aviso de leitura',
-    category: 'MARKETING',
-    body: 'Olá, {{primeiro_nome}}! Você lê {{leitura}} no culto de {{culto}} em {{igreja}}: {{referencia}}. Veja o roteiro no app: {{link}} para consultar os detalhes.',
+    category: 'UTILITY',
+    body: 'Olá, {{primeiro_nome}}. Sua tarefa no culto de {{culto}} em {{igreja}} é {{leitura}}, com o texto {{referencia}}. O texto completo e o momento da leitura estão em {{link}} no app da escala.',
     vars: [PRIMEIRO_NOME, v('leitura', 'leitura', 'a Primeira leitura'), v('culto', 'culto', 'domingo, 04/10'), IGREJA, v('referencia', 'referência', 'Isaías 5.1-7'), LINK],
   },
   coordination_alert: {
     kind: 'coordination_alert',
-    defaultName: 'guilda_aviso_coordenacao',
+    defaultName: 'guilda_aviso_coordenacao_v2',
     label: 'Aviso à coordenação',
     category: 'UTILITY',
-    body: 'Olá, {{nome}}! Aviso da escala de {{igreja}}: {{ocorrido}}. Veja as pendências: {{link}}',
+    body: 'Olá, {{nome}}. Atualização na escala de {{igreja}}: {{ocorrido}}. As pendências da escala estão em {{link}} para você resolver.',
     vars: [NOME, IGREJA, v('ocorrido', 'ocorrido', 'Maria avisou que não pode servir no domingo 04/10'), LINK],
   },
 }
