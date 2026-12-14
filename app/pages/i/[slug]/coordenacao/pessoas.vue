@@ -234,8 +234,19 @@ const { data: partsData } = useLazyAsyncData(`liturgics-parts-${route.params.slu
 const partOptions = computed(() => {
   const known = partsData.value?.parts ?? []
   // Partes escolhidas que não estão nos cultos recentes continuam visíveis para poder tirar.
-  const extra = dform.partKeys.filter((k) => !known.some((p) => p.key === k)).map((k) => ({ key: k, title: k.replace(/^(slot|title):/, ''), kind: '' }))
+  const extra = dform.partKeys.filter((k) => !known.some((p) => p.key === k)).map((k) => ({ key: k, title: k === 'group:advent_candle' ? 'Vela da Coroa do Advento' : k.replace(/^(slot|title):/, ''), kind: '' }))
   return [...known, ...extra]
+})
+// Em grupos: as leituras (o culto pode ter de 2 a 4), as músicas e o resto, na ordem do culto.
+const partGroups = computed(() => {
+  const readings = partOptions.value.filter((p) => p.key.startsWith('slot:'))
+  const songs = partOptions.value.filter((p) => p.kind === 'song')
+  const others = partOptions.value.filter((p) => !readings.includes(p) && !songs.includes(p))
+  return [
+    { id: 'leituras', title: 'Leituras', hint: 'O culto pode ter 2, 3 ou 4 leituras. Com mais de uma pessoa na função, a 1ª leitura do culto vai para a 1ª pessoa escalada, a 2ª para a 2ª, e assim por diante. Leitura sem pessoa aparece como falta, com o botão "Uma vaga por parte".', parts: readings },
+    { id: 'musicas', title: 'Músicas', hint: '', parts: songs },
+    { id: 'outras', title: 'Outras partes', hint: '', parts: others },
+  ].filter((g) => g.parts.length)
 })
 function togglePart(key: string) {
   dform.partKeys = dform.partKeys.includes(key) ? dform.partKeys.filter((k) => k !== key) : [...dform.partKeys, key]
@@ -932,22 +943,42 @@ watch(personId, () => (dataOpen.value = false))
           </p>
           <div
             v-if="partOptions.length"
-            class="chips"
+            class="stack-sm"
           >
-            <button
-              v-for="p in partOptions"
-              :key="p.key"
-              type="button"
-              class="chip"
-              :aria-pressed="dform.partKeys.includes(p.key)"
-              @click="togglePart(p.key)"
+            <div
+              v-for="g in partGroups"
+              :key="g.id"
             >
-              <Icon
-                v-if="dform.partKeys.includes(p.key)"
-                name="check"
-                :weight="2.4"
-              />{{ p.title }}
-            </button>
+              <p
+                class="small strong"
+                style="margin-bottom:4px"
+              >
+                {{ g.title }}
+              </p>
+              <p
+                v-if="g.hint"
+                class="small muted"
+                style="margin-bottom:6px"
+              >
+                {{ g.hint }}
+              </p>
+              <div class="chips">
+                <button
+                  v-for="p in g.parts"
+                  :key="p.key"
+                  type="button"
+                  class="chip"
+                  :aria-pressed="dform.partKeys.includes(p.key)"
+                  @click="togglePart(p.key)"
+                >
+                  <Icon
+                    v-if="dform.partKeys.includes(p.key)"
+                    name="check"
+                    :weight="2.4"
+                  />{{ p.title }}
+                </button>
+              </div>
+            </div>
           </div>
           <p
             v-else-if="!liturgicsLinked"

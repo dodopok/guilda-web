@@ -178,6 +178,13 @@ test('liturgia: igreja ligada ao Liturgics, culto inteiro, texto da parte e "Sob
   await coord.locator('#parte-i-l1').getByRole('button', { name: 'Ver o texto' }).click()
   await expect(coord.locator('#parte-i-l1').getByText(/Versículo de exemplo/)).toBeVisible()
 
+  // As partes da função em grupos: as leituras à parte, com a explicação de 2 a 4 leituras.
+  await coord.goto('/i/porto/coordenacao/pessoas?aba=funcoes')
+  await coord.getByRole('button', { name: /^Leitura/ }).first().click()
+  await expect(coord.getByText('O culto pode ter 2, 3 ou 4 leituras', { exact: false })).toBeVisible()
+  await expect(coord.getByRole('button', { name: 'Salmo', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  if (process.env.E2E_SHOT) await coord.screenshot({ path: process.env.E2E_SHOT, fullPage: true })
+
   const ctx = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const reader = await ctx.newPage()
   await login(reader, PHONES.clara)
