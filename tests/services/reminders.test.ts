@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { churches, outboundMessages, reminderRuns, slots } from '../../server/db/schema'
 import { respondToAssignment, proposeSwap, respondToSwap } from '../../server/services/responses'
 import { runDueReminders, syncReminderCorrections } from '../../server/services/reminders'
@@ -12,6 +12,9 @@ const DUE = new Date('2026-11-05T22:00:00Z')
 
 describe('lembretes semanais', () => {
   const db = useDb()
+  // Os cenários usam cultos de novembro de 2026: o relógio fica antes deles.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2026-10-20T12:00:00Z') }) })
+  afterEach(() => { vi.useRealTimers() })
 
   async function setup() {
     const f = await makeChurch(db(), 'porto')

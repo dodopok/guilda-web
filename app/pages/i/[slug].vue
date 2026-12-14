@@ -62,6 +62,7 @@ const current = computed(() => {
   if (starts('/roteiros')) return 'roteiro'
   if (starts('/perfil')) return 'voce'
   if (starts('/coordenacao/preparar')) return 'preparar'
+  if (starts('/coordenacao/inscricoes')) return 'inscricoes'
   if (starts('/coordenacao/pessoas')) return 'pessoas'
   if (starts('/coordenacao/mensagens')) return 'mensagens'
   if (EXTRA.some(starts)) return 'configuracoes'
@@ -89,6 +90,7 @@ const sidebarItems = computed(() => (isCoordinator.value
       { key: 'escala', to: link('/escala'), label: 'Escala da igreja', icon: 'calendar', badge: 0 },
       { key: 'roteiro', to: link('/roteiros'), label: 'Roteiro do culto', icon: 'book', badge: 0 },
       { key: 'preparar', to: link(`/coordenacao/preparar/${prepMonth.value}`), label: `Montar ${monthName(prepMonth.value)}`, icon: 'calendar', badge: 0 },
+      { key: 'inscricoes', to: link('/coordenacao/inscricoes'), label: 'Inscrições', icon: 'signup', badge: info.value?.pendingEnrollments ?? 0 },
       { key: 'pessoas', to: link('/coordenacao/pessoas'), label: 'Pessoas e funções', icon: 'people', badge: 0 },
       { key: 'mensagens', to: link('/coordenacao/mensagens'), label: 'Mensagens', icon: 'message', badge: messageProblems.value },
       { key: 'configuracoes', to: link('/coordenacao/configuracoes'), label: 'Configurações', icon: 'settings', badge: 0 },
@@ -103,7 +105,7 @@ const tabs = computed(() => (isCoordinator.value
       { key: 'coord-home', to: link('/coordenacao'), label: 'Início', icon: 'home', badge: attention.value, on: ['coord-home', 'preparar', 'mensagens', 'configuracoes'].includes(current.value) },
       { key: 'escala', to: link('/escala'), label: 'Escala', icon: 'calendar', badge: 0, on: current.value === 'escala' },
       { key: 'roteiro', to: link('/roteiros'), label: 'Roteiro', icon: 'book', badge: 0, on: current.value === 'roteiro' },
-      { key: 'pessoas', to: link('/coordenacao/pessoas'), label: 'Pessoas', icon: 'people', badge: 0, on: current.value === 'pessoas' },
+      { key: 'pessoas', to: link('/coordenacao/pessoas'), label: 'Pessoas', icon: 'people', badge: info.value?.pendingEnrollments ?? 0, on: ['pessoas', 'inscricoes'].includes(current.value) },
       { key: 'voce', to: link('/perfil'), label: 'Você', icon: 'user', badge: 0, on: current.value === 'voce' },
     ]
   : [

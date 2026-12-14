@@ -64,6 +64,13 @@
       "when": 1790213882567,
       "tag": "0008_template_block_data",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797213143524,
+      "tag": "0009_enrollments",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,7 @@ interface Overview {
   counts: { duties: number, people: number, withAccount: number, withConsent: number }
   months: MonthInfo[]
   whatsapp: { mode: string }
-  attention: { declined: number, messageProblems: number }
+  attention: { declined: number, messageProblems: number, enrollments: number }
 }
 interface Declined { assignmentId: string, personName: string, dutyName: string, serviceId: string, startsAt: string }
 const { data, refresh } = await useAsyncData(`desk-${route.params.slug}`, async () => {
@@ -98,6 +98,22 @@ async function declineOwnTask(candidate?: { personId: string, displayName: strin
       <h1 class="h1">
         Oi, {{ firstName }}!
       </h1>
+    </div>
+
+    <div
+      v-if="data.overview.attention.enrollments"
+      class="panel panel--soft row"
+      style="gap:12px"
+    >
+      <p class="grow strong">
+        {{ plural(data.overview.attention.enrollments, 'inscrição para aprovar', 'inscrições para aprovar') }}
+      </p>
+      <NuxtLink
+        :to="link('/coordenacao/inscricoes')"
+        class="btn btn--sm"
+      >
+        Ver inscrições
+      </NuxtLink>
     </div>
 
     <div

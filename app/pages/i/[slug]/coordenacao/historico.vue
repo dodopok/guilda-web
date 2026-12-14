@@ -22,6 +22,8 @@ const ACTIONS: Record<string, string> = {
   'message.requeued': 'mandou uma mensagem de novo', 'church.updated': 'mudou as configurações', 'church.created': 'cadastrou a igreja', 'church.logo_updated': 'trocou o logo', 'church.logo_removed': 'tirou o logo',
   'duty.created': 'criou uma função', 'duty.updated': 'alterou uma função', 'ministry.created': 'criou um ministério', 'import.applied': 'importou a planilha antiga',
   'setup.duties': 'escolheu as funções da igreja', 'setup.completed': 'concluiu a configuração inicial',
+  'enrollment.created': 'abriu uma inscrição', 'enrollment.extended': 'estendeu o prazo da inscrição', 'enrollment.closed': 'encerrou a inscrição', 'enrollment.reopened': 'reabriu a inscrição', 'enrollment.updated': 'alterou a inscrição',
+  'enrollment.submitted': 'recebeu uma inscrição', 'enrollment.resubmitted': 'recebeu uma inscrição atualizada', 'enrollment.approved': 'aprovou uma inscrição', 'enrollment.rejected': 'recusou uma inscrição', 'enrollment.request_reopened': 'desfez a recusa de uma inscrição',
 }
 type Kind = 'escala' | 'excecao' | 'consentimento' | 'configuracao' | 'cadastro'
 const META: Record<Kind, { label: string, icon: string, bg: string, fg: string }> = {
@@ -36,7 +38,7 @@ function kindOf(e: Entry): Kind {
   if (group === 'assignment' && (e.reason || e.action === 'assignment.reassigned' || e.data?.exceptional)) return 'excecao'
   if (group === 'consent') return 'consentimento'
   if (['assignment', 'swap', 'schedule', 'service', 'slot', 'availability', 'script', 'import'].includes(group!)) return 'escala'
-  if (['person', 'invite', 'password_reset'].includes(group!)) return 'cadastro'
+  if (['person', 'invite', 'password_reset', 'enrollment'].includes(group!)) return 'cadastro'
   return 'configuracao'
 }
 const entries = computed(() => (data.value?.entries ?? []).map((e) => ({ ...e, kind: kindOf(e) })))
