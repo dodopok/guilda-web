@@ -6,6 +6,7 @@ const route = useRoute()
 const { capi, tz, link } = useChurch()
 const { data, refresh } = await useAsyncData(`my-tasks-${route.params.slug}`, () => capi<{ tasks: Task[] }>('/me/tasks?past=1'))
 const { respond, busy } = useRespond(refresh)
+const toast = useToast()
 const now = Date.now()
 const showPast = ref(false)
 const upcoming = computed(() => (data.value?.tasks ?? []).filter((t) => new Date(t.service.startsAt).getTime() >= now))
@@ -19,6 +20,24 @@ function byMonth(items: Task[], isPast = false) {
   return [...groups.entries()].map(([month, tasks]) => ({ month, label: monthName(month), items: tasks, past: isPast }))
 }
 const upcomingGroups = computed(() => byMonth(upcoming.value))
+const pending = computed(() => upcoming.value.filter((t) => t.status === 'pending'))
+const confirmingAll = ref(false)
+async function confirmAll() {
+  confirmingAll.value = true
+  let ok = 0
+  try {
+    for (const t of pending.value.slice()) {
+      await capi(`/assignments/${t.assignmentId}/respond`, { method: 'POST', body: { decision: 'confirmed', note: null, rowVersion: t.rowVersion } })
+      ok++
+    }
+    toast.ok(`${plural(ok, 'tarefa confirmada', 'tarefas confirmadas')}. Obrigado!`)
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    confirmingAll.value = false
+    await refresh()
+  }
+}
 const pastGroups = computed(() => byMonth(past.value, true))
 const tag = (t: Task, isPast: boolean) => TASK_TAG[isPast ? 'past' : t.status]!
 function sub(t: Task) {
@@ -35,6 +54,23 @@ function sub(t: Task) {
       :back="link('/perfil')"
       back-label="Você"
     />
+    <div
+      v-if="pending.length > 1"
+      class="panel panel--soft row"
+      style="gap:12px"
+    >
+      <p class="grow">
+        <strong>{{ pending.length }} tarefas esperando sua confirmação.</strong> Se pode em todas, confirme de uma vez.
+      </p>
+      <button
+        type="button"
+        class="btn btn--ok btn--sm"
+        :disabled="confirmingAll"
+        @click="confirmAll"
+      >
+        {{ confirmingAll ? 'Confirmando…' : `Confirmar as ${pending.length}` }}
+      </button>
+    </div>
     <div
       v-for="g in upcomingGroups"
       :key="g.label"
@@ -76,6 +112,7 @@ function sub(t: Task) {
               >{{ sub(t) }}</span>
             </span>
             <span
+              v-if="g.past || t.status !== 'pending'"
               class="stag"
               :style="{ background: tag(t, g.past).bg, color: tag(t, g.past).fg }"
             >{{ tag(t, g.past).label }}</span>
@@ -84,6 +121,7 @@ function sub(t: Task) {
               class="listrow__chev"
             />
           </NuxtLink>
+          <!-- Pendente: o botão já diz o que falta; sem selo "Aguardando" repetindo a mesma coisa. -->
           <button
             v-if="!g.past && t.status === 'pending'"
             type="button"

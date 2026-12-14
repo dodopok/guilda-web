@@ -84,9 +84,6 @@ function candidatesFor(s: EditorService, sl: EditorSlot) {
 }
 const curSlot = computed(() => cur.value?.slots.find((x) => x.id === curDuty.value) ?? null)
 const cands = computed(() => (cur.value && curSlot.value ? candidatesFor(cur.value, curSlot.value) : null))
-function suggestionFor(service: EditorService, slot: EditorSlot) {
-  return candidatesFor(service, slot).ok[0] ?? null
-}
 function chooseSlot(service: EditorService, slot: EditorSlot) {
   curId.value = service.id
   curDuty.value = slot.id
@@ -164,27 +161,79 @@ async function acceptSuggestions() {
     bulkBusy.value = false
   }
 }
+// As sugestões da grade vêm do mesmo plano do mês: cada vaga sugere uma pessoa diferente,
+// espalhando as tarefas, em vez de repetir em toda célula quem tem menos tarefas agora.
+const plannedBySlot = computed(() => {
+  const map = new Map<string, string[]>()
+  for (const item of monthSuggestions.value) map.set(item.slotId, [...(map.get(item.slotId) ?? []), item.personId])
+  return map
+})
+function plannedFor(service: EditorService, slot: EditorSlot) {
+  const personId = plannedBySlot.value.get(slot.id)?.[0]
+  if (!personId) return null
+  return candidatesFor(service, slot).ok.find((c) => c.id === personId) ?? null
+}
+
+// Aceitar o mês: primeiro mostra tudo o que vai entrar; depois dá para desfazer de uma vez.
+const previewOpen = ref(false)
+const previewGroups = computed(() => services.value
+  .map((service) => ({
+    service,
+    items: service.slots.flatMap((slot) => (plannedBySlot.value.get(slot.id) ?? []).map((personId) => ({
+      key: `${slot.id}:${personId}`,
+      duty: dutyName(slot.dutyId),
+      name: props.editor.people.find((p) => p.id === personId)?.displayName ?? '',
+    }))),
+  }))
+  .filter((g) => g.items.length))
+const previewLoad = computed(() => {
+  const count = new Map<string, number>()
+  for (const item of monthSuggestions.value) count.set(item.personName, (count.get(item.personName) ?? 0) + 1)
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
+})
+const lastBulk = ref<{ ids: string[], skipped: number } | null>(null)
 async function acceptMonthSuggestions() {
   const list = monthSuggestions.value
   if (!list.length || bulkBusy.value || props.editor.status === 'published') return
   bulkBusy.value = true
-  let accepted = 0
   try {
-    for (const item of list) {
-      await capi(`/slots/${item.slotId}/assignments`, {
-        method: 'POST',
-        body: { personId: item.personId, notifyNow: false },
-      })
-      accepted++
-    }
-    toast.ok(`${plural(accepted, 'sugestão aceita', 'sugestões aceitas')} no rascunho de ${monthName(props.month)}.`)
-    emit('refresh')
+    const res = await capi<{ assignmentIds: string[], skipped: { reason: string }[] }>(`/schedule/${props.month}/bulk-assign`, {
+      method: 'POST',
+      body: { items: list.map((i) => ({ slotId: i.slotId, personId: i.personId })) },
+    })
+    previewOpen.value = false
+    lastBulk.value = { ids: res.assignmentIds, skipped: res.skipped.length }
+    toast.ok(`${plural(res.assignmentIds.length, 'sugestão aceita', 'sugestões aceitas')} no rascunho de ${monthName(props.month)}.`)
   } catch (e) {
-    toast.error(e, accepted ? `${accepted} sugestões aceitas; atualize o rascunho antes de continuar.` : undefined)
-    emit('refresh')
+    toast.error(e)
   } finally {
     bulkBusy.value = false
+    emit('refresh')
   }
+}
+async function undoBulk() {
+  const last = lastBulk.value
+  if (!last || bulkBusy.value) return
+  bulkBusy.value = true
+  try {
+    const res = await capi<{ removed: number }>(`/schedule/${props.month}/bulk-unassign`, { method: 'POST', body: { assignmentIds: last.ids } })
+    lastBulk.value = null
+    toast.ok(`Desfeito: ${plural(res.removed, 'sugestão retirada', 'sugestões retiradas')}.`)
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    bulkBusy.value = false
+    emit('refresh')
+  }
+}
+
+// Mês inteiro (grade) ou culto a culto: uma coisa de cada vez na tela grande.
+// Vindo de um link para um culto (alerta, substituto), abre direto nele.
+const view = ref<'month' | 'service'>(props.focus ? 'service' : 'month')
+watch(() => props.focus, (f) => { if (f) view.value = 'service' })
+function openInService(service: EditorService, slot: EditorSlot) {
+  chooseSlot(service, slot)
+  view.value = 'service'
 }
 
 const busy = ref(false)
@@ -283,8 +332,51 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 </script>
 
 <template>
+  <div
+    class="seg seg--white prep-build-tabs"
+    role="group"
+    aria-label="Como ver a escala"
+  >
+    <button
+      type="button"
+      :aria-pressed="view === 'month'"
+      @click="view = 'month'"
+    >
+      Mês inteiro
+    </button>
+    <button
+      type="button"
+      :aria-pressed="view === 'service'"
+      @click="view = 'service'"
+    >
+      Culto a culto
+    </button>
+  </div>
+  <p
+    v-if="lastBulk"
+    class="panel panel--soft row prep-build-undo"
+    style="gap:12px"
+  >
+    <span class="grow"><strong>{{ plural(lastBulk.ids.length, 'sugestão aceita', 'sugestões aceitas') }}.</strong><template v-if="lastBulk.skipped"> {{ plural(lastBulk.skipped, 'vaga mudou', 'vagas mudaram') }} no meio e ficou de fora.</template> Ainda é rascunho: ninguém foi avisado.</span>
+    <button
+      type="button"
+      class="btn btn--secondary btn--sm"
+      :disabled="bulkBusy"
+      @click="undoBulk"
+    >
+      Desfazer
+    </button>
+    <button
+      type="button"
+      class="link link--muted"
+      @click="lastBulk = null"
+    >
+      Fechar
+    </button>
+  </p>
   <section
     class="prep-build-matrix-wrap"
+    :class="{ 'prep-build--off': view !== 'month' }"
     aria-label="Escala do mês"
   >
     <div
@@ -304,13 +396,13 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
         type="button"
         class="btn btn--md"
         :disabled="bulkBusy"
-        @click="acceptMonthSuggestions"
+        @click="previewOpen = true"
       >
         <template v-if="bulkBusy">
           Montando…
         </template>
         <template v-else>
-          Aceitar as {{ monthSuggestions.length }} sugestões do mês
+          Ver as {{ monthSuggestions.length }} sugestões do mês
         </template>
       </button>
     </div>
@@ -349,7 +441,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
                     type="button"
                     class="prep-matrix-cell__select"
                     :class="{ 'prep-matrix-cell__select--current': curId === service.id && curDuty === service.slots.find((slot) => slot.dutyId === duty.id)?.id }"
-                    @click="chooseSlot(service, service.slots.find((slot) => slot.dutyId === duty.id)!)"
+                    @click="openInService(service, service.slots.find((slot) => slot.dutyId === duty.id)!)"
                   >
                     <template v-if="active(service.slots.find((slot) => slot.dutyId === duty.id)!).length">
                       {{ active(service.slots.find((slot) => slot.dutyId === duty.id)!).map((assignment) => assignment.personName.split(' ')[0]).join(', ') }}
@@ -360,13 +452,13 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
                     >vaga aberta</span>
                   </button>
                   <button
-                    v-if="!isDone(service.slots.find((slot) => slot.dutyId === duty.id)!) && suggestionFor(service, service.slots.find((slot) => slot.dutyId === duty.id)!)"
+                    v-if="!isDone(service.slots.find((slot) => slot.dutyId === duty.id)!) && plannedFor(service, service.slots.find((slot) => slot.dutyId === duty.id)!)"
                     type="button"
                     class="prep-matrix-cell__accept"
                     :disabled="busy || bulkBusy"
-                    @click="assignInSlot(service, service.slots.find((slot) => slot.dutyId === duty.id)!, suggestionFor(service, service.slots.find((slot) => slot.dutyId === duty.id)!)!.id)"
+                    @click="assignInSlot(service, service.slots.find((slot) => slot.dutyId === duty.id)!, plannedFor(service, service.slots.find((slot) => slot.dutyId === duty.id)!)!.id)"
                   >
-                    Aceitar {{ suggestionFor(service, service.slots.find((slot) => slot.dutyId === duty.id)!)!.name.split(' ')[0] }}
+                    Aceitar {{ plannedFor(service, service.slots.find((slot) => slot.dutyId === duty.id)!)!.name.split(' ')[0] }}
                   </button>
                 </div>
               </template>
@@ -387,6 +479,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
   >
     <div
       class="stack-md prep-build-primary"
+      :class="{ 'prep-build--off': view !== 'service' }"
       style="flex:1 1 440px;min-width:0"
     >
       <p
@@ -580,18 +673,18 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
               </span>
             </div>
             <div
-              v-if="!isDone(sl) && sl.id !== curDuty && suggestionFor(cur, sl)"
+              v-if="!isDone(sl) && sl.id !== curDuty && plannedFor(cur, sl)"
               class="prep-quick-assign"
             >
-              <span class="grow"><strong>{{ suggestionFor(cur, sl)!.name }}</strong> · {{ suggestionFor(cur, sl)!.why }}<span
-                v-if="suggestionFor(cur, sl)!.serviceRoles.length"
+              <span class="grow"><strong>{{ plannedFor(cur, sl)!.name }}</strong> · {{ plannedFor(cur, sl)!.why }}<span
+                v-if="plannedFor(cur, sl)!.serviceRoles.length"
                 class="muted"
-              > · Já serve em {{ suggestionFor(cur, sl)!.serviceRoles.join(', ') }}</span></span>
+              > · Já serve em {{ plannedFor(cur, sl)!.serviceRoles.join(', ') }}</span></span>
               <button
                 type="button"
                 class="btn btn--sm"
                 :disabled="busy || bulkBusy"
-                @click="assignInSlot(cur, sl, suggestionFor(cur, sl)!.id)"
+                @click="assignInSlot(cur, sl, plannedFor(cur, sl)!.id)"
               >
                 Aceitar
               </button>
@@ -737,6 +830,48 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
         </button>
       </div>
     </aside>
+
+    <Sheet
+      v-model:open="previewOpen"
+      :title="`Sugestões de ${monthName(month)}`"
+      lede="Confira antes de aceitar. Tudo entra no rascunho, ninguém é avisado, e dá para desfazer de uma vez logo depois."
+    >
+      <div class="stack-md">
+        <div
+          v-for="g in previewGroups"
+          :key="g.service.id"
+          class="prep-preview"
+        >
+          <p class="strong">
+            {{ cap(weekdayShort(g.service.startsAt, tz)) }} {{ dayNumber(g.service.startsAt, tz) }} · {{ g.service.title }}
+          </p>
+          <ul class="prep-preview__list">
+            <li
+              v-for="item in g.items"
+              :key="item.key"
+            >
+              <span class="muted">{{ item.duty }}</span> <strong>{{ item.name }}</strong>
+            </li>
+          </ul>
+        </div>
+        <div class="prep-preview">
+          <p class="strong">
+            Quantas tarefas cada um recebe
+          </p>
+          <p class="small soft">
+            {{ previewLoad.map(([name, n]) => `${name.split(' ')[0]} ${n}`).join(' · ') }}
+          </p>
+        </div>
+        <button
+          type="button"
+          class="btn btn--block"
+          :disabled="bulkBusy"
+          @click="acceptMonthSuggestions"
+        >
+          {{ bulkBusy ? 'Montando…' : `Aceitar as ${monthSuggestions.length} sugestões` }}
+        </button>
+      </div>
+    </Sheet>
 
     <Sheet
       v-model:open="allOpen"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Duty, ServiceRow } from '~/types'
+import type { HolyDay } from '~/utils/holy-days'
 
 // Passo 1: os cultos do mês. Na primeira visita, os domingos já entram no horário de sempre.
 const props = defineProps<{ month: string }>()
@@ -104,6 +105,21 @@ async function addService() {
   }
 }
 const KIND: Record<string, string> = { special: 'especial', short: 'curto' }
+
+// Cinzas e Semana Santa: sugere o culto extra quando cai neste mês e ainda não há culto no dia.
+// As datas vêm do Liturgics quando a igreja está ligada; senão, do cálculo da Páscoa.
+const year = computed(() => Number(props.month.slice(0, 4)))
+const { data: keyDates } = await useAsyncData(
+  () => `prep-key-dates-${year.value}`,
+  () => capi<{ keyDates: { data: { key: string, date: string }[] } | null }>(`/liturgics/key-dates/${year.value}`).catch(() => ({ keyDates: null })),
+  { watch: [year] },
+)
+const holySuggestions = computed(() => holyDays(year.value, keyDates.value?.keyDates?.data)
+  .filter((d) => d.date.startsWith(props.month) && !services.value.some((s) => s.localDate === d.date)))
+function addHoly(d: HolyDay) {
+  Object.assign(form, { title: d.title, date: d.date, time: '19:30', kind: 'special' })
+  addOpen.value = true
+}
 </script>
 
 <template>
@@ -169,6 +185,23 @@ const KIND: Record<string, string> = { special: 'especial', short: 'curto' }
           />
         </button>
       </div>
+    </div>
+    <div
+      v-for="d in holySuggestions"
+      :key="d.key"
+      class="panel panel--soft row"
+      style="gap:12px"
+    >
+      <p class="grow">
+        <strong>{{ d.title }}</strong> cai em {{ weekdayLong(`${d.date}T15:00:00Z`, tz) }}, {{ dayMonth(`${d.date}T15:00:00Z`, tz) }}. Vai ter culto?
+      </p>
+      <button
+        type="button"
+        class="btn btn--sm"
+        @click="addHoly(d)"
+      >
+        Acrescentar
+      </button>
     </div>
     <button
       type="button"
