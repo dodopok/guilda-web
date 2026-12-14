@@ -37,6 +37,9 @@ const firstName = computed(() => (me.value?.account.displayName ?? '').replace(/
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const prep = computed(() => data.value?.overview.months.find((m) => m.month === prepMonth.value) ?? data.value?.overview.months[1] ?? null)
 const current = computed(() => data.value?.overview.months.find((m) => m.month !== prep.value?.month) ?? null)
+// Vermelho só para o que trava o culto: alguém avisou que não pode ou uma mensagem não saiu.
+// Confirmação pendente é normal até perto do culto e aparece no cartão do mês.
+const urgent = computed(() => (data.value?.declined.length ?? 0) + (data.value?.overview.attention.messageProblems ?? 0))
 
 type StepState = 'done' | 'now' | 'progress' | 'todo'
 const journey = computed(() => {
@@ -117,7 +120,7 @@ async function declineOwnTask(candidate?: { personId: string, displayName: strin
     </div>
 
     <div
-      v-if="data.declined.length || data.overview.attention.messageProblems || current?.pendingConfirmations"
+      v-if="urgent"
       class="panel panel--no"
     >
       <p
@@ -128,7 +131,7 @@ async function declineOwnTask(candidate?: { personId: string, displayName: strin
           name="alert"
           :weight="2"
           style="width:20px;height:20px"
-        />{{ data.declined.length + data.overview.attention.messageProblems + (current?.pendingConfirmations ?? 0) }} coisas precisam de você.
+        />{{ urgent === 1 ? '1 coisa precisa' : `${urgent} coisas precisam` }} de você.
       </p>
       <div
         v-for="d in data.declined"
@@ -167,25 +170,6 @@ async function declineOwnTask(candidate?: { personId: string, displayName: strin
           style="color:var(--no-ink)"
         >
           Ver mensagens
-        </NuxtLink>
-      </div>
-      <div
-        v-if="current?.pendingConfirmations"
-        class="row"
-        style="padding:6px 0"
-      >
-        <p
-          class="grow"
-          style="min-width:200px;color:#5a2a22"
-        >
-          {{ current.pendingConfirmations }} ainda não {{ current.pendingConfirmations === 1 ? 'confirmou' : 'confirmaram' }} a próxima escala.
-        </p>
-        <NuxtLink
-          :to="link(`/escala/${current.month}`)"
-          class="btn btn--white btn--sm"
-          style="color:var(--no-ink)"
-        >
-          Ver escala
         </NuxtLink>
       </div>
     </div>

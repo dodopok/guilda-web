@@ -7,7 +7,7 @@ import { consentSchema, myProfileUpdateSchema, personInputSchema, personUpdateSc
 import { dutySchema, ministrySchema } from './services/catalog'
 import { createChurchSchema, updateChurchSchema } from './services/churches'
 import { serviceInputSchema, serviceUpdateSchema, slotInputSchema } from './services/worship'
-import { assignSchema, publishSchema, reassignSchema } from './services/schedule'
+import { assignSchema, bulkAssignSchema, bulkUnassignSchema, publishSchema, reassignSchema } from './services/schedule'
 import { proposeSwapSchema, respondSchema } from './services/responses'
 import { submitSchema } from './services/availability'
 import { applySchema, blocksSchema, musicSchema, scriptUpdateSchema, songSchema, templateSchema } from './services/liturgy'
@@ -110,6 +110,8 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: `${C}/schedule/{month}/published`, summary: 'Escala publicada do mês', auth: 'session' },
   { method: 'get', path: `${C}/schedule/{month}/history`, summary: 'Versões publicadas e alterações', auth: 'coordinator' },
   { method: 'post', path: `${C}/schedule/{month}/publish`, summary: 'Publicar (nova versão), escolhendo se avisa agora', auth: 'coordinator', body: publishSchema },
+  { method: 'post', path: `${C}/schedule/{month}/bulk-assign`, summary: 'Rascunho: aceitar várias sugestões de uma vez', auth: 'coordinator', body: bulkAssignSchema },
+  { method: 'post', path: `${C}/schedule/{month}/bulk-unassign`, summary: 'Rascunho: desfazer sugestões aceitas', auth: 'coordinator', body: bulkUnassignSchema },
   { method: 'delete', path: `${C}/assignments/{id}`, summary: 'Retirar pessoa da escala', auth: 'coordinator', body: z.object({ reason: z.string().optional(), notifyNow: z.boolean().optional() }) },
   { method: 'post', path: `${C}/assignments/{id}/reassign`, summary: 'Designação excepcional: trocar a pessoa com motivo registrado', auth: 'coordinator', body: reassignSchema },
   { method: 'post', path: `${C}/assignments/{id}/respond`, summary: 'Confirmar ou recusar tarefa e, na recusa, pedir troca a outra pessoa', auth: 'session', body: respondSchema },

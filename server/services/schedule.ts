@@ -215,6 +215,54 @@ export async function removeAssignment(db: Db, ctx: ChurchContext, assignmentId:
   await afterChange(db, ctx, result.month, result.change, input.notifyNow ?? false, [], [result.personId])
 }
 
+// Várias designações de uma vez no rascunho (as sugestões do mês). Só antes de publicar:
+// depois disso cada mudança avisa as pessoas e deve ser feita uma a uma. Uma vaga que
+// mudou no meio do caminho é pulada, não derruba as outras.
+export const bulkAssignSchema = z.object({
+  items: z.array(z.object({ slotId: z.string().uuid(), personId: z.string().uuid() })).min(1).max(500),
+})
+export const bulkUnassignSchema = z.object({
+  assignmentIds: z.array(z.string().uuid()).min(1).max(500),
+})
+
+async function requireDraftMonth(db: DbOrTx, churchId: string, month: string) {
+  const sm = await db.query.scheduleMonths.findFirst({ where: and(eq(scheduleMonths.churchId, churchId), eq(scheduleMonths.month, month)) })
+  if (sm?.status === 'published') throw conflict('month_published', 'A escala deste mês já foi publicada. Faça as mudanças uma a uma, para avisar quem for afetado.')
+}
+
+export async function bulkAssign(db: Db, ctx: ChurchContext, month: string, input: z.infer<typeof bulkAssignSchema>) {
+  requireCoordinator(ctx)
+  await requireDraftMonth(db, ctx.church.id, month)
+  const slotIds = [...new Set(input.items.map((i) => i.slotId))]
+  const inMonth = await db.select({ id: slots.id }).from(slots)
+    .innerJoin(services, and(eq(services.churchId, slots.churchId), eq(services.id, slots.serviceId)))
+    .where(and(eq(slots.churchId, ctx.church.id), inArray(slots.id, slotIds), eq(services.month, month)))
+  if (inMonth.length !== slotIds.length) throw badRequest('invalid_slot', 'Alguma vaga não é deste mês.')
+  const created: string[] = []
+  const skipped: { slotId: string, personId: string, reason: string }[] = []
+  for (const item of input.items) {
+    try {
+      const row = await assignPerson(db, ctx, item.slotId, { personId: item.personId, notifyNow: false })
+      created.push(row.id)
+    } catch (e) {
+      if (!(e instanceof AppError) || e.status >= 500) throw e
+      skipped.push({ ...item, reason: e.message })
+    }
+  }
+  return { assignmentIds: created, skipped }
+}
+
+export async function bulkUnassign(db: Db, ctx: ChurchContext, month: string, input: z.infer<typeof bulkUnassignSchema>) {
+  requireCoordinator(ctx)
+  await requireDraftMonth(db, ctx.church.id, month)
+  const rows = await db.select({ id: assignments.id }).from(assignments)
+    .innerJoin(slots, and(eq(slots.churchId, assignments.churchId), eq(slots.id, assignments.slotId)))
+    .innerJoin(services, and(eq(services.churchId, slots.churchId), eq(services.id, slots.serviceId)))
+    .where(and(eq(assignments.churchId, ctx.church.id), inArray(assignments.id, input.assignmentIds), eq(services.month, month)))
+  for (const r of rows) await removeAssignment(db, ctx, r.id, { reason: 'Desfeito: sugestões do mês', notifyNow: false })
+  return { removed: rows.length }
+}
+
 export const reassignSchema = z.object({
   personId: z.string().uuid(),
   reason: z.string().trim().min(3).max(500),

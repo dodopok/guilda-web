@@ -244,6 +244,11 @@ button.listrow:hover, a.listrow:hover { background: var(--surface-2); color: inh
 .prep-build-primary, .prep-build-summary { min-width: 0; }
 .prep-build-summary { max-width: 320px; }
 .prep-build-accept-all { width: 100%; }
+.prep-build-tabs { display: none; }
+.prep-build-undo { margin-bottom: 14px; align-items: center; }
+.prep-preview { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.prep-preview__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 14px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.prep-preview__list .muted { display: inline-block; min-width: 92px; }
 .prep-quick-assign { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px 56px; padding: 8px 10px; border: 1px dashed var(--accent-mid); border-radius: 12px; background: var(--surface-2); font-size: 13px; }
 .prep-quick-assign .btn { min-height: 34px; padding: 6px 10px; font-size: 13px; }
 .prep-quick-assign .link { flex: none; font-size: 13px; }
@@ -280,6 +285,8 @@ button.listrow:hover, a.listrow:hover { background: var(--surface-2); color: inh
   .coord-home-grid--without-own-content .coord-home-right { position: static; }
   .prep-ask-layout { grid-template-columns: minmax(0, 1fr); }
   .prep-build-matrix-wrap { display: block; margin-bottom: 20px; padding: 16px; border: 1px solid var(--line); border-radius: 22px; background: #fff; }
+  .prep-build-tabs { display: inline-flex; width: max-content; align-self: flex-start; margin-bottom: 14px; }
+  .prep-build--off { display: none !important; }
   .prep-build-accept-all { display: none; }
   .prep-build-primary { flex: 1 1 620px !important; }
   .prep-build-summary { flex: 0 1 280px !important; max-width: none; }
@@ -608,6 +615,8 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* Resposta da disponibilidade: o culto inteiro é um alvo de toque, sem seletor duplo. */
 .availability-picker { min-width: 0; }
+/* Celular: o botão fica fixo no rodapé; o espaço embaixo impede que ele cubra o último culto e o recado. */
+.availability-picker:not(.availability-picker--embedded) { padding-bottom: 84px; }
 .availability-picker--embedded { padding: 18px; border: 1px solid var(--line); border-radius: 22px; background: #fff; box-shadow: var(--shadow-card); }
 .availability-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .availability-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink); text-align: left; }
@@ -636,6 +645,7 @@ details > summary::-webkit-details-marker { display: none; }
   .availability-actions--desktop { display: block; flex: none; width: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
   .availability-actions--desktop .btn { width: auto; min-width: 235px; min-height: 50px; font-size: 16px; }
   .availability-picker:not(.availability-picker--embedded) .availability-actions--bottom { display: none; }
+  .availability-picker:not(.availability-picker--embedded) { padding-bottom: 0; }
   .availability-picker--embedded .availability-actions--bottom { position: static; z-index: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
   .availability-picker:not(.availability-picker--embedded) .availability-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; max-width: 900px; }
   .availability-picker:not(.availability-picker--embedded) .availability-row { min-height: 205px; padding: 16px; border-radius: 20px; flex-direction: column; align-items: flex-start; gap: 10px; }

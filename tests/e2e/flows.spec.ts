@@ -17,14 +17,23 @@ test('fluxo 2: pedido de indisponibilidade, resposta e painel respondeu × silê
   const month = nextMonth()
   const coord = await as(browser, PHONES.coord)
   await coord.goto(`/i/porto/coordenacao/preparar/${month}?passo=2`)
-  await coord.getByRole('button', { name: /Enviar agora/ }).first().click()
-  await expect(coord.getByText(/Pedido enviado para/).first()).toBeVisible()
+  // Perto da virada do mês o seed já deixa o pedido enviado: aí não há o que mandar.
+  await coord.waitForLoadState('networkidle')
+  const sendNow = coord.getByRole('button', { name: /Enviar agora/ }).first()
+  if (await sendNow.isVisible()) {
+    await sendNow.click()
+    await expect(coord.getByText(/Pedido enviado para/).first()).toBeVisible()
+  } else {
+    await expect(coord.getByText(/Enviada em/)).toBeVisible()
+  }
 
   const alice = await as(browser, PHONES.alice)
-  await alice.getByRole('link', { name: /Em quais cultos de .* você não pode\?/ }).click()
-  await expect(alice).toHaveURL(new RegExp(`/disponibilidade/${month}`))
-  await alice.getByRole('button', { name: 'Não posso', exact: true }).first().click()
-  await alice.getByRole('button', { name: /Enviar: não posso em 1/ }).click()
+  // A Início mostra o pedido do mês corrente na própria página; o do próximo mês tem página própria.
+  await alice.goto(`/i/porto/disponibilidade/${month}`)
+  await alice.waitForLoadState('networkidle')
+  await alice.getByRole('button', { name: /Culto dominical.*Posso$/ }).first().click()
+  await expect(alice.getByRole('button', { pressed: true })).toHaveCount(1)
+  await alice.getByRole('button', { name: /Enviar · não posso em 1/ }).first().click()
   await expect(alice.getByText(/Resposta enviada/)).toBeVisible()
 
   await coord.reload()
@@ -64,8 +73,8 @@ test('fluxo 3: montar a escala, respeitar indisponibilidade com exceção e publ
   await expect(coord.getByText(/Pronto: Bento em Leitura/)).toBeVisible()
 
   await coord.goto(`/i/porto/coordenacao/preparar/${month}?passo=4`)
-  await coord.getByRole('radio', { name: /Sim, avisar as/ }).click()
-  await coord.getByRole('button', { name: /Publicar a escala de/ }).click()
+  // "Avisar as N pessoas agora" já vem ligado.
+  await coord.getByRole('button', { name: 'Publicar e avisar' }).click()
   await expect(coord.getByText(/publicada!/)).toBeVisible()
   await coord.context().close()
 })
@@ -75,7 +84,8 @@ test('fluxo 4: confirmar, pedir para alguém assumir e troca vale só no aceite'
   const alice = await as(browser, PHONES.alice)
   await alice.goto('/i/porto/tarefas')
   await alice.getByRole('link', { name: /Leitura/ }).first().click()
-  await alice.getByRole('button', { name: 'Confirmar' }).click()
+  await expect(alice).toHaveURL(/\/tarefas\/[0-9a-f-]{36}/)
+  await alice.getByRole('button', { name: 'Confirmar', exact: true }).click()
   await expect(alice.getByText(/Você confirmou\. Obrigado por servir!/)).toBeVisible()
 
   const coordPage = await as(browser, PHONES.coord)
@@ -97,8 +107,8 @@ test('fluxo 4: confirmar, pedir para alguém assumir e troca vale só no aceite'
 
   const clara = await as(browser, PHONES.clara)
   await clara.goto('/i/porto/trocas')
-  await expect(clara.getByText(/pede para você assumir/).first()).toBeVisible()
-  await clara.getByRole('button', { name: 'Assumo' }).first().click()
+  await expect(clara.getByText(/pede para você/).first()).toBeVisible()
+  await clara.getByRole('button', { name: /^Assumo/ }).first().click()
   await expect(clara.getByText(/Você assumiu\./)).toBeVisible()
 
   const coord = await as(browser, PHONES.coord)

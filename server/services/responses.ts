@@ -359,7 +359,7 @@ export async function mySwaps(db: Db, ctx: ChurchContext) {
       ? new Date(r.arrival_at)
       : r.arrival_minutes_before === null
         ? null
-        : new Date(r.starts_at.getTime() - r.arrival_minutes_before * 60_000),
+        : new Date(new Date(r.starts_at).getTime() - r.arrival_minutes_before * 60_000),
     coworkers: r.coworkers ?? [],
   }))
 }
