@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { and, eq } from 'drizzle-orm'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { liturgicalSnapshots, outboundMessages, slots } from '../../server/db/schema'
 import {
   applySuggestions, createScript, createSong, createTemplate, duplicateTemplate, exportHtml, exportText, fetchSuggestions,
@@ -179,6 +179,9 @@ describe('roteiro de liturgia e Estêvão', () => {
   })
 
   it('salvar o modelo pode atualizar os próximos roteiros ainda não publicados', async () => {
+    // "Próximos" depende do relógio: os cultos do cenário são de novembro de 2026.
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2026-10-20T12:00:00Z') })
+    onTestFinished(() => { vi.useRealTimers() })
     const { f, svc, t } = await setup(db())
     const svc2 = await makeService(db(), f, '2026-11-15')
     await createScript(db(), f.coord.ctx, svc2.id, t.id)

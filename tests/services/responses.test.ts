@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assignments, outboundMessages, slots, swapRequests } from '../../server/db/schema'
 import { listSwapCandidates, proposeSwap, respondToAssignment, respondToSwap } from '../../server/services/responses'
 import { assignPerson, myTasks, publishMonth } from '../../server/services/schedule'
@@ -8,6 +8,9 @@ import { makeChurch, makeService, slotOf, useDb } from '../helpers'
 
 describe('confirmações e trocas', () => {
   const db = useDb()
+  // Os cenários usam cultos de novembro de 2026: o relógio fica antes deles.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2026-10-20T12:00:00Z') }) })
+  afterEach(() => { vi.useRealTimers() })
 
   async function setup() {
     const f = await makeChurch(db(), 'porto')

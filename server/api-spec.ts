@@ -15,6 +15,7 @@ import { channelUpdateSchema, coexistenceSchema } from './services/messaging/adm
 import { importInputSchema } from './services/import'
 import { logoSchema } from './services/brand'
 import { setupDutiesSchema } from './services/setup'
+import { approveSchema, enrollmentInputSchema, enrollmentSubmitSchema, enrollmentUpdateSchema } from './services/enrollment'
 
 export interface RouteDoc {
   method: 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -42,6 +43,10 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: '/api/v1/invites/{token}', summary: 'Dados do convite para senha e lembretes, com telefone mascarado', auth: 'none' },
   { method: 'get', path: '/api/v1/invites/{token}/logo', summary: 'Logo da igreja do convite', auth: 'none' },
   { method: 'post', path: '/api/v1/invites/{token}/accept', summary: 'Aceitar convite: cria a conta (ou vincula com a senha existente) e inicia sessão', auth: 'none', body: z.object({ password: z.string(), client: z.enum(['web', 'native']).optional() }) },
+  // Inscrição pública (sem login)
+  { method: 'get', path: '/api/v1/enrollments/{code}', summary: 'Página pública da inscrição: igreja, prazo, áreas e cultos do mês', auth: 'none' },
+  { method: 'post', path: '/api/v1/enrollments/{code}', summary: 'Enviar inscrição (nome, WhatsApp, áreas, indisponibilidades, autorização). Mesmo WhatsApp atualiza o pedido', auth: 'none', body: enrollmentSubmitSchema },
+  { method: 'get', path: '/api/v1/enrollments/{code}/logo', summary: 'Logo da igreja da inscrição', auth: 'none' },
   // Igrejas
   { method: 'post', path: '/api/v1/churches', summary: 'Cadastrar igreja e primeira pessoa da coordenação (devolve o link do primeiro convite uma única vez)', auth: 'platform_admin', body: createChurchSchema },
   { method: 'get', path: C, summary: 'Igreja, papéis da pessoa, cor litúrgica corrente', auth: 'session' },
@@ -55,6 +60,14 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: `${C}/overview`, summary: 'Painel inicial da coordenação', auth: 'coordinator' },
   { method: 'get', path: `${C}/pending`, summary: 'Pendências: recusas, sem resposta, trocas, mensagens com problema', auth: 'coordinator' },
   { method: 'get', path: `${C}/audit`, summary: 'Histórico de ações', auth: 'coordinator', query: { limit: 'Quantidade (1–200)', entityId: 'Filtrar por registro' } },
+  // Inscrições
+  { method: 'get', path: `${C}/enrollments`, summary: 'Inscrições abertas e anteriores, com contagem de pedidos', auth: 'coordinator' },
+  { method: 'post', path: `${C}/enrollments`, summary: 'Abrir inscrição com prazo (e, opcionalmente, o mês das indisponibilidades)', auth: 'coordinator', body: enrollmentInputSchema },
+  { method: 'patch', path: `${C}/enrollments/{id}`, summary: 'Estender o prazo, encerrar (closed=true) ou reabrir (closed=false)', auth: 'coordinator', body: enrollmentUpdateSchema },
+  { method: 'get', path: `${C}/enrollments/{id}/requests`, summary: 'Pedidos da inscrição com as funções sugeridas', auth: 'coordinator' },
+  { method: 'post', path: `${C}/enrollment-requests/{id}/approve`, summary: 'Aprovar: cria ou completa a pessoa, registra funções, autorização e indisponibilidades e manda o convite', auth: 'coordinator', body: approveSchema },
+  { method: 'post', path: `${C}/enrollment-requests/{id}/reject`, summary: 'Recusar um pedido', auth: 'coordinator' },
+  { method: 'post', path: `${C}/enrollment-requests/{id}/reopen`, summary: 'Desfazer uma recusa', auth: 'coordinator' },
   // Pessoas
   { method: 'get', path: `${C}/people`, summary: 'Pessoas. Coordenação vê contatos; demais membros só nomes e funções', auth: 'session' },
   { method: 'post', path: `${C}/people`, summary: 'Cadastrar pessoa', auth: 'coordinator', body: personInputSchema },

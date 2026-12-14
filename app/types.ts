@@ -42,6 +42,7 @@ export interface ChurchInfo {
   whatsappMode: 'disabled' | 'simulation' | 'cloud_api' | 'ycloud' | null
   logoVersion: number | null
   attention: number
+  pendingEnrollments: number
 }
 
 export interface Task {
@@ -99,6 +100,7 @@ export interface Duty {
   defaultRequiredCount: number
   includeByDefault: boolean
   inScript: boolean
+  coordinationOnly: boolean
   active: boolean
   position: number
 }

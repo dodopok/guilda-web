@@ -207,6 +207,9 @@ export const duties = pgTable('duties', {
   // Função que aparece no roteiro do culto (liturgia, pregação, leituras, louvor). Apoio
   // como café, mídia ou lojinha fica só na escala.
   inScript: boolean('in_script').notNull().default(true),
+  // Só a coordenação atribui: não entra sozinha ao aprovar uma inscrição (pregar, presidir,
+  // abençoar e o que a igreja reservar a ministros).
+  coordinationOnly: boolean('coordination_only').notNull().default(false),
   active: boolean('active').notNull().default(true),
   position: integer('position').notNull().default(0),
   createdAt: createdAt(),
@@ -417,6 +420,58 @@ export const unavailabilities = pgTable('unavailabilities', {
   index('unavailabilities_service_idx').on(t.serviceId),
   foreignKey({ columns: [t.churchId, t.personId], foreignColumns: [people.churchId, people.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.churchId, t.serviceId], foreignColumns: [services.churchId, services.id] }).onDelete('cascade'),
+])
+
+// ---------------------------------------------------------------------------
+// Inscrição de voluntários
+// ---------------------------------------------------------------------------
+
+// Inscrição aberta pela coordenação: um link público, com prazo, em que a pessoa informa
+// nome, WhatsApp e as áreas em que quer servir. Prazo pode ser estendido; uma inscrição
+// encerrada pode ser reaberta. O código do link não é segredo (é divulgado no grupo).
+export const enrollments = pgTable('enrollments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
+  code: text('code').notNull().unique(),
+  title: text('title').notNull(),
+  message: text('message'),
+  // Mês (AAAA-MM) cujos cultos aparecem para marcar indisponibilidade. Nulo = não pergunta.
+  month: text('month'),
+  closesAt: ts('closes_at').notNull(),
+  closedAt: ts('closed_at'),
+  createdByAccountId: uuid('created_by_account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+}, (t) => [
+  unique('enrollments_church_id_uq').on(t.churchId, t.id),
+  index('enrollments_church_idx').on(t.churchId),
+  check('enrollments_month', sql`${t.month} is null or ${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+])
+
+// Pedido de uma pessoa numa inscrição. Enquanto pendente, reenviar com o mesmo telefone
+// atualiza o pedido. A aprovação cria (ou completa) a pessoa e manda o convite.
+export const enrollmentRequests = pgTable('enrollment_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  churchId: uuid('church_id').notNull().references(() => churches.id, { onDelete: 'cascade' }),
+  enrollmentId: uuid('enrollment_id').notNull(),
+  displayName: text('display_name').notNull(),
+  phoneE164: text('phone_e164').notNull(),
+  ministryIds: uuid('ministry_ids').array().notNull().default(sql`ARRAY[]::uuid[]`),
+  unavailableServiceIds: uuid('unavailable_service_ids').array().notNull().default(sql`ARRAY[]::uuid[]`),
+  note: text('note'),
+  consentGranted: boolean('consent_granted').notNull().default(false),
+  status: text('status').notNull().default('pending'), // pending | approved | rejected
+  personId: uuid('person_id'),
+  decidedByAccountId: uuid('decided_by_account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  decidedAt: ts('decided_at'),
+  createdAt: createdAt(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+}, (t) => [
+  unique('enrollment_requests_phone_uq').on(t.enrollmentId, t.phoneE164),
+  index('enrollment_requests_church_status_idx').on(t.churchId, t.status),
+  foreignKey({ columns: [t.churchId, t.enrollmentId], foreignColumns: [enrollments.churchId, enrollments.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.churchId, t.personId], foreignColumns: [people.churchId, people.id] }).onDelete('cascade'),
+  check('enrollment_requests_status', sql`${t.status} in ('pending', 'approved', 'rejected')`),
 ])
 
 // ---------------------------------------------------------------------------

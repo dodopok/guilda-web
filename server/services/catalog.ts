@@ -25,6 +25,8 @@ export const dutySchema = z.object({
   includeByDefault: z.boolean().default(true),
   // Sem valor: aparece no roteiro se não for função de apoio (ver scriptDefault).
   inScript: z.boolean().optional(),
+  // Só a coordenação atribui: não entra sozinha ao aprovar uma inscrição.
+  coordinationOnly: z.boolean().optional(),
   active: z.boolean().default(true),
   position: z.number().int().min(0).max(1000).optional(),
 })
@@ -76,6 +78,7 @@ export async function createDuty(db: Db, ctx: ChurchContext, input: z.infer<type
     defaultRequiredCount: input.defaultRequiredCount,
     includeByDefault: input.includeByDefault,
     inScript: input.inScript ?? await scriptDefault(db, ctx.church.id, input.ministryId, input.kind),
+    coordinationOnly: input.coordinationOnly ?? input.kind === 'sermon',
     active: input.active,
     position: input.position ?? 0,
   }).returning()

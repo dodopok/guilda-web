@@ -20,6 +20,7 @@ import { localParts, monthName } from '../lib/time'
 import { type ChurchContext, isCoordinator, requireCoordinator } from './context'
 import { getChannel } from './messaging/outbox'
 import { myTasks } from './schedule'
+import { pendingEnrollmentCount } from './enrollment'
 
 function monthsAround(now: Date, tz: string) {
   const current = localParts(now, tz).month
@@ -141,7 +142,7 @@ export async function coordinationOverview(db: Db, ctx: ChurchContext, now = new
     months: [await monthInfo(current), await monthInfo(next)],
     whatsapp: { mode: channel?.mode ?? 'disabled', coexistence: channel?.coexistenceStatus ?? 'not_verified' },
     reminder: { enabled: ctx.church.reminderEnabled, weekday: ctx.church.reminderWeekday, time: ctx.church.reminderTime },
-    attention: { declined, messageProblems: problems, blockedMessages: blocked },
+    attention: { declined, messageProblems: problems, blockedMessages: blocked, enrollments: await pendingEnrollmentCount(db, churchId) },
   }
 }
 

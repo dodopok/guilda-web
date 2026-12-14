@@ -1,6 +1,7 @@
 import { logoVersion } from '~~/server/services/brand'
 import { publicChurch } from '~~/server/services/churches'
 import { isCoordinator } from '~~/server/services/context'
+import { pendingEnrollmentCount } from '~~/server/services/enrollment'
 import { getChannel } from '~~/server/services/messaging/outbox'
 import { attentionCount, currentLiturgicalColor } from '~~/server/services/overview'
 
@@ -17,5 +18,7 @@ export default defineApiHandler(async (event) => {
     whatsappMode: channel?.mode ?? null,
     // Selo da Mesa: recusas em cultos futuros publicados (só para a coordenação).
     attention: isCoordinator(ctx) ? await attentionCount(db(), ctx.church.id) : 0,
+    // Selo de Inscrições: pedidos esperando aprovação (só para a coordenação).
+    pendingEnrollments: isCoordinator(ctx) ? await pendingEnrollmentCount(db(), ctx.church.id) : 0,
   }
 })
