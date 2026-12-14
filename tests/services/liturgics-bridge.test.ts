@@ -104,8 +104,8 @@ describe('ponte com o Liturgics: culto ↔ culto', () => {
 
   it('uma pessoa na função faz todas as partes; mais pessoas dividem em ordem; parte sem gente é falta', () => {
     const items = fixtureService('2027-01-10', { readings: 4 }).items
-    const person = (n: string) => ({ personId: n, name: n, dutyId: 'd', dutyName: 'Leitura', status: 'pending' })
-    const leitura = { dutyId: 'd', dutyName: 'Leitura', partKeys: ['slot:first_reading', 'slot:psalm', 'slot:second_reading'], slotIds: ['s'], required: 2, people: [person('Ana'), person('Bruno')] }
+    const person = (n: string) => ({ personId: n, name: n, dutyId: 'd', dutyName: 'Leitura', status: 'pending', pastor: false })
+    const leitura = { dutyId: 'd', dutyName: 'Leitura', partKeys: ['slot:first_reading', 'slot:psalm', 'slot:second_reading'], slotIds: ['s'], required: 2, musicNotice: false, people: [person('Ana'), person('Bruno')] }
     const { byKey, gaps } = assignParts(items, [leitura])
     expect(byKey.get('slot:first_reading')!.map((p) => p.name)).toEqual(['Ana'])
     expect(byKey.get('slot:psalm')!.map((p) => p.name)).toEqual(['Bruno'])

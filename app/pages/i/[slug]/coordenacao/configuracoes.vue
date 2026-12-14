@@ -597,6 +597,13 @@ const tools = computed(() => [
           <p class="panel panel--ok">
             Ligada ao Liturgics com o código terminado em <strong>{{ liturgics.hint }}</strong>.
           </p>
+          <ul
+            class="small"
+            style="padding-left:18px;margin:0"
+          >
+            <li>Quem faz cada parte aparece no Preparar do Liturgics, com ✓ para quem confirmou. No documento da equipe, os nomes entram quando o mês é publicado.</li>
+            <li>Na semana do culto, com o mês publicado, quem lê recebe a passagem pelo WhatsApp, e o louvor recebe as músicas quando todas foram escolhidas.</li>
+          </ul>
           <div
             v-if="linkResult && (linkResult.mappedDuties.length || linkResult.createdDuties.length)"
             class="small"

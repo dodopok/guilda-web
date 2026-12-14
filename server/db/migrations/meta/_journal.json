@@ -78,6 +78,13 @@
       "when": 1797214959679,
       "tag": "0010_ponte_liturgics",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797217465993,
+      "tag": "0011_liturgics_roster_sync",
+      "breakpoints": true
     }
   ]
 }
