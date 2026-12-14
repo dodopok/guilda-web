@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { churches, duties, outboundMessages, services, slots } from '../../server/db/schema'
 import type { LiturgicsRoster, LiturgicsService } from '../../server/integrations/liturgics'
 import { clearLiturgicsCache, linkLiturgics, liturgicsTesting, setServiceMatch } from '../../server/services/liturgics-bridge'
-import { readingLabel, syncLiturgics } from '../../server/services/liturgics-sync'
+import { inNoticeHours, readingLabel, syncLiturgics } from '../../server/services/liturgics-sync'
 import { assignPerson, publishMonth } from '../../server/services/schedule'
 import { fixtureResponse, fixtureService } from '../../scripts/liturgics-fixture'
 import { makeChurch, makeService, slotOf, useDb } from '../helpers'
@@ -126,6 +126,21 @@ describe('ponte com o Liturgics: escala e avisos', () => {
     await syncLiturgics(db(), NOW)
     expect(await notices('reading_notice')).not.toHaveLength(0)
     expect(await notices('music_notice')).toHaveLength(0)
+  })
+
+  it('fora das 8h às 21h não avisa; às 8h o aviso sai', async () => {
+    const { f } = await scenario()
+    await publishMonth(db(), f.coord.ctx, '2026-11', { notifyNow: false, justification: 'teste' })
+    // 23h em São Paulo: a escala vai para o Liturgics, mas nenhum aviso.
+    await syncLiturgics(db(), new Date('2026-11-05T02:00:00Z'))
+    expect(writes).toHaveLength(1)
+    expect(await notices('reading_notice')).toHaveLength(0)
+    await syncLiturgics(db(), new Date('2026-11-05T10:59:00Z'))
+    expect(await notices('reading_notice')).toHaveLength(0)
+    await syncLiturgics(db(), new Date('2026-11-05T11:00:00Z'))
+    expect(await notices('reading_notice')).not.toHaveLength(0)
+    expect(inNoticeHours(new Date('2026-11-05T23:59:00Z'), 'America/Sao_Paulo')).toBe(true)
+    expect(inNoticeHours(new Date('2026-11-06T00:00:00Z'), 'America/Sao_Paulo')).toBe(false)
   })
 
   it('trocar o culto do Liturgics tira a escala do antigo', async () => {

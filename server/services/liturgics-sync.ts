@@ -12,7 +12,7 @@ import {
 } from '../integrations/liturgics'
 import { sha256 } from '../lib/crypto'
 import { firstName } from '../lib/text'
-import { formatServiceDate } from '../lib/time'
+import { formatServiceDate, localParts } from '../lib/time'
 import type { ChurchRow } from './context'
 import { assignParts, fold, liturgicsClient, matchService, type RosterDuty, type RosterPerson, rosterOf } from './liturgics-bridge'
 import { enqueueMessage } from './messaging/outbox'
@@ -29,6 +29,13 @@ export const NOTICE_DAYS_AHEAD = 7
 // …e só quando o culto ficou um tempo sem mexer no Liturgics (a liturgia termina de preparar
 // antes; não manda um aviso a cada música escolhida).
 export const NOTICE_SETTLE_MINUTES = 30
+// …e só entre 8h e 21h no fuso da igreja; o que ficar pronto fora disso sai às 8h.
+export const NOTICE_HOURS = { from: 8, to: 21 } as const
+
+export function inNoticeHours(now: Date, timeZone: string) {
+  const hour = Number(localParts(now, timeZone).time.slice(0, 2))
+  return hour >= NOTICE_HOURS.from && hour < NOTICE_HOURS.to
+}
 
 const READING_SLOTS = new Set(['first_reading', 'psalm', 'second_reading', 'gospel'])
 
@@ -152,6 +159,7 @@ export async function syncLiturgicsChurch(db: Db, church: ChurchRow, now = new D
   const candidates: LiturgicsSummary[] = await client.services(dates[0]!, dates[dates.length - 1]!)
   const months = await db.select().from(scheduleMonths).where(eq(scheduleMonths.churchId, church.id))
   const published = new Set(months.filter((m) => m.status === 'published').map((m) => m.month))
+  const awake = inNoticeHours(now, church.timezone)
 
   for (const service of rows) {
     try {
@@ -161,7 +169,7 @@ export async function syncLiturgicsChurch(db: Db, church: ChurchRow, now = new D
       const roster = await rosterOf(db, church.id, service.id)
       const isPublished = published.has(service.month)
       const settled = summaryRow ? now.getTime() - Date.parse(summaryRow.updatedAt) >= NOTICE_SETTLE_MINUTES * 60_000 : false
-      const noticeWindow = isPublished && settled && service.startsAt.getTime() - now.getTime() <= NOTICE_DAYS_AHEAD * 86_400_000
+      const noticeWindow = awake && isPublished && settled && service.startsAt.getTime() - now.getTime() <= NOTICE_DAYS_AHEAD * 86_400_000
       // O que decide se há algo a fazer: o culto de lá e a revisão dele, a escala daqui, e se
       // já é hora dos avisos. Igual ao último ciclo: nada a fazer.
       const hash = sha256(JSON.stringify({
