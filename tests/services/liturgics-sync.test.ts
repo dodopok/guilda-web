@@ -14,7 +14,8 @@ const NOW = new Date('2026-11-05T12:00:00Z')
 let writes: { id: string, body: LiturgicsRoster }[] = []
 let servicesFor: (date: string) => LiturgicsService[]
 
-const settled = (date: string, extra: Partial<LiturgicsService> = {}): LiturgicsService => ({ ...fixtureService(date), updatedAt: '2026-11-01T10:00:00.000Z', ...extra })
+// Culto marcado "Pronto para a equipe" no Liturgics.
+const settled = (date: string, extra: Partial<LiturgicsService> = {}): LiturgicsService => ({ ...fixtureService(date), readyForTeamAt: '2026-11-04T22:00:00.000Z', ...extra })
 
 beforeEach(() => {
   writes = []
@@ -108,11 +109,11 @@ describe('ponte com o Liturgics: escala e avisos', () => {
     expect(after.some((m) => m.preview.includes('Isaías 2.1-5'))).toBe(true)
   })
 
-  it('não avisa enquanto a liturgia ainda mexe no culto, nem antes da semana, nem com música a escolher', async () => {
+  it('não avisa antes de o culto estar pronto para a equipe, nem antes da semana, nem com música a escolher', async () => {
     const { f } = await scenario()
     await db().update(duties).set({ receivesMusicNotice: true }).where(eq(duties.id, f.duties.louvor!))
     await publishMonth(db(), f.coord.ctx, '2026-11', { notifyNow: false, justification: 'teste' })
-    servicesFor = (d) => [settled(d, { updatedAt: new Date(NOW.getTime() - 5 * 60_000).toISOString() })]
+    servicesFor = (d) => [settled(d, { readyForTeamAt: undefined })]
     await syncLiturgics(db(), NOW)
     expect(await notices('reading_notice')).toHaveLength(0)
     await syncLiturgics(db(), new Date('2026-10-25T12:00:00Z'))

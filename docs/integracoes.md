@@ -98,8 +98,8 @@ por sua vez busca no Estêvão o "Sobre este domingo" e as datas-chave do ano.
   de lá apaga a escala do antigo. O que foi mandado fica em `services.liturgics_sync_hash` e
   `liturgics_roster_target`; uma falha tenta de novo no ciclo seguinte.
 - **Avisos de leitura e de músicas:** com o mês publicado, na semana do culto, entre 8h e 21h no fuso
-  da igreja (o que ficar pronto fora disso sai às 8h) e quando o culto ficou 30 minutos sem mudar no
-  Liturgics, quem lê recebe `reading_notice` (parte e passagem). Quem está numa
+  da igreja (o que ficar pronto fora disso sai às 8h) e depois que o culto foi marcado "Pronto para a
+  equipe" no Preparar do Liturgics (`readyForTeamAt`), quem lê recebe `reading_notice` (parte e passagem). Quem está numa
   função com "recebe o aviso de músicas" recebe `music_notice`, quando todas as músicas foram
   escolhidas. Um aviso por pessoa, parte e passagem (ou lista de músicas): se mudar, sai outro.
 - **Local e testes:** `pnpm liturgics:mock` sobe um Liturgics simulado (dados fictícios, aceita qualquer
