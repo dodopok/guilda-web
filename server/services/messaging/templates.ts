@@ -46,7 +46,7 @@ export const TEMPLATES: Record<MessageKind, TemplateDefinition> = {
     // v2: a Meta classificou o guilda_convite como marketing. Este responde a um cadastro
     // (inscrição aprovada ou feito pela coordenação), não termina em variável e mantém as
     // mesmas variáveis, então o nome antigo continua funcionando até a troca.
-    defaultName: 'guilda_cadastro_aprovado',
+    defaultName: 'guilda_cadastro_aprovado_v2',
     label: 'Cadastro na escala confirmado',
     category: 'UTILITY',
     // Sem "senha", "acesso" ou "login": é aviso de cadastro na escala, não autenticação.
