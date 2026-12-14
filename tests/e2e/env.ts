@@ -13,13 +13,10 @@ export function e2eEnv(): Record<string, string> {
     SECRETS_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64'),
     PASSWORD_SCRYPT_LOG2N: '12',
     WHATSAPP_ALLOW_REAL_SEND: 'false',
-    ESTEVAO_API_URL: `http://localhost:${MOCK_PORT}`,
-    ESTEVAO_API_KEY: 'e2e-mock',
-    SONG_SEARCH_URL: `http://localhost:${MOCK_PORT}/cc`,
-    SONG_KEY_PAGE_BASE: `http://localhost:${MOCK_PORT}/cifra`,
+    LITURGICS_API_URL: `http://localhost:${MOCK_PORT}`,
     WORKER_INTERVAL_SECONDS: '1',
     REMINDER_CATCHUP_HOURS: '6',
-    ESTEVAO_MOCK_PORT: String(MOCK_PORT),
+    LITURGICS_MOCK_PORT: String(MOCK_PORT),
     RATE_LIMIT_FACTOR: '50',
   }
 }

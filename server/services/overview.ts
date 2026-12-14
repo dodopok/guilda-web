@@ -5,12 +5,10 @@ import {
   availabilityResponses,
   consents,
   duties,
-  liturgyTemplates,
   outboundMessages,
   people,
   qualifications,
   scheduleMonths,
-  serviceScripts,
   services,
   swapRequests,
   assignments,
@@ -19,6 +17,7 @@ import {
 import { localParts, monthName } from '../lib/time'
 import { type ChurchContext, isCoordinator, requireCoordinator } from './context'
 import { getChannel } from './messaging/outbox'
+import { liturgyByService } from './liturgics-bridge'
 import { myTasks } from './schedule'
 import { pendingEnrollmentCount } from './enrollment'
 
@@ -53,31 +52,22 @@ export async function memberHome(db: Db, ctx: ChurchContext, now = new Date()) {
     if (r.deadlineAt < now && resp) continue
     availability.push({ month: r.month, monthLabel: monthName(r.month), deadlineAt: r.deadlineAt, responded: Boolean(resp), respondedAt: resp?.updatedAt ?? null })
   }
-  const nextScript = await db.select({ serviceId: services.id, title: services.title, startsAt: services.startsAt, liturgy: serviceScripts.liturgy, version: serviceScripts.version })
-    .from(serviceScripts)
-    .innerJoin(services, and(eq(services.churchId, serviceScripts.churchId), eq(services.id, serviceScripts.serviceId)))
-    .where(and(eq(serviceScripts.churchId, ctx.church.id), gt(serviceScripts.version, 0), gte(services.startsAt, new Date(now.getTime() - 3 * 3600_000))))
-    .orderBy(asc(services.startsAt)).limit(1)
-  const script = nextScript[0]
-  // Cor e tempo litúrgico dos cultos das próximas tarefas (quando o roteiro já tem).
-  const taskServiceIds = [...new Set(upcoming.map((t) => t.service.id))]
-  const liturgyRows = taskServiceIds.length
-    ? await db.select({ serviceId: serviceScripts.serviceId, liturgy: serviceScripts.liturgy }).from(serviceScripts)
-        .where(and(eq(serviceScripts.churchId, ctx.church.id), inArray(serviceScripts.serviceId, taskServiceIds)))
+  // Cor e nome do dia dos cultos das próximas tarefas, do culto preparado no Liturgics.
+  const taskServices = [...new Map(upcoming.map((t) => [t.service.id, t.service])).values()]
+  const serviceRows = taskServices.length
+    ? await db.select({ id: services.id, localDate: services.localDate, startsAt: services.startsAt, liturgicsServiceId: services.liturgicsServiceId }).from(services)
+        .where(and(eq(services.churchId, ctx.church.id), inArray(services.id, taskServices.map((s) => s.id))))
     : []
+  const liturgy = await liturgyByService(ctx.church, serviceRows)
   const nextMonthRow = await db.query.scheduleMonths.findFirst({ where: and(eq(scheduleMonths.churchId, ctx.church.id), eq(scheduleMonths.month, next)) })
   const nextMonthServices = await db.select({ n: sql<number>`count(*)::int` }).from(services)
     .where(and(eq(services.churchId, ctx.church.id), eq(services.month, next), eq(services.status, 'scheduled')))
   return {
-    serviceLiturgy: Object.fromEntries(liturgyRows.map((r) => {
-      const l = r.liturgy as { color?: string | null, season?: string | null, sundayName?: string | null, celebration?: string | null }
-      return [r.serviceId, { color: l.color ?? null, season: l.season ?? null, sundayName: l.sundayName ?? l.celebration ?? null }]
-    })),
+    serviceLiturgy: Object.fromEntries(liturgy),
     nextMonth: { month: next, monthLabel: monthName(next), published: nextMonthRow?.status === 'published', hasServices: (nextMonthServices[0]?.n ?? 0) > 0 },
     tasks: upcoming,
     swapsWaiting: swapsReceived[0]?.n ?? 0,
     availability,
-    nextScript: script ? { serviceId: script.serviceId, title: script.title, startsAt: script.startsAt, color: (script.liturgy as { color?: string | null }).color ?? null } : null,
     isCoordinator: isCoordinator(ctx),
   }
 }
@@ -95,7 +85,6 @@ export async function coordinationOverview(db: Db, ctx: ChurchContext, now = new
   const withConsent = await count(db.select({ n: sql<number>`count(*)::int` }).from(consents).innerJoin(people, and(eq(people.churchId, consents.churchId), eq(people.id, consents.personId)))
     .where(and(eq(consents.churchId, churchId), eq(consents.status, 'granted'), eq(people.status, 'active'))))
   const withAccount = await count(db.select({ n: sql<number>`count(*)::int` }).from(people).where(and(eq(people.churchId, churchId), eq(people.status, 'active'), isNotNull(people.accountId))))
-  const templateCount = await count(db.select({ n: sql<number>`count(*)::int` }).from(liturgyTemplates).where(and(eq(liturgyTemplates.churchId, churchId), eq(liturgyTemplates.archived, false))))
 
   const monthInfo = async (month: string) => {
     const svc = await count(db.select({ n: sql<number>`count(*)::int` }).from(services).where(and(eq(services.churchId, churchId), eq(services.month, month), eq(services.status, 'scheduled'))))
@@ -138,7 +127,8 @@ export async function coordinationOverview(db: Db, ctx: ChurchContext, now = new
     .innerJoin(services, and(eq(services.churchId, slots.churchId), eq(services.id, slots.serviceId)))
     .where(and(eq(assignments.churchId, churchId), eq(assignments.status, 'declined'), gt(services.startsAt, now), ne(services.status, 'cancelled'))))
   return {
-    counts: { duties: dutyCount, people: peopleCount, qualifiedPeople, withPhone, withConsent, withAccount, templates: templateCount },
+    counts: { duties: dutyCount, people: peopleCount, qualifiedPeople, withPhone, withConsent, withAccount },
+    liturgics: { linked: Boolean(ctx.church.liturgicsKey) },
     months: [await monthInfo(current), await monthInfo(next)],
     whatsapp: { mode: channel?.mode ?? 'disabled', coexistence: channel?.coexistenceStatus ?? 'not_verified' },
     reminder: { enabled: ctx.church.reminderEnabled, weekday: ctx.church.reminderWeekday, time: ctx.church.reminderTime },
@@ -156,11 +146,12 @@ export async function attentionCount(db: Db, churchId: string, now = new Date())
   return row?.n ?? 0
 }
 
-// Cor litúrgica do próximo culto com roteiro (publicado ou rascunho), para a interface.
-export async function currentLiturgicalColor(db: Db, churchId: string, now = new Date()) {
-  const rows = await db.select({ liturgy: serviceScripts.liturgy }).from(serviceScripts)
-    .innerJoin(services, and(eq(services.churchId, serviceScripts.churchId), eq(services.id, serviceScripts.serviceId)))
-    .where(and(eq(serviceScripts.churchId, churchId), gte(services.startsAt, new Date(now.getTime() - 6 * 3600_000))))
+// Cor litúrgica do próximo culto preparado no Liturgics, para a interface.
+export async function currentLiturgicalColor(db: Db, church: ChurchContext['church'], now = new Date()) {
+  if (!church.liturgicsKey) return null
+  const next = await db.select({ id: services.id, localDate: services.localDate, startsAt: services.startsAt, liturgicsServiceId: services.liturgicsServiceId }).from(services)
+    .where(and(eq(services.churchId, church.id), eq(services.status, 'scheduled'), gte(services.startsAt, new Date(now.getTime() - 6 * 3600_000))))
     .orderBy(asc(services.startsAt)).limit(1)
-  return (rows[0]?.liturgy as { color?: string | null } | undefined)?.color ?? null
+  if (!next.length) return null
+  return (await liturgyByService(church, next)).get(next[0]!.id)?.color ?? null
 }

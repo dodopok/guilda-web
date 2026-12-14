@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ScriptView, Swap } from '~/types'
+import type { LiturgyView, Swap } from '~/types'
 
 useHead({ title: 'Pedido de troca' })
 const route = useRoute()
@@ -13,7 +13,7 @@ const outgoing = computed(() => (data.value?.swaps ?? []).filter((s) => s.direct
 const requestedId = computed(() => typeof route.query.pedido === 'string' ? route.query.pedido : '')
 const selected = computed(() => incoming.value.find((s) => s.id === requestedId.value) ?? incoming.value[0] ?? null)
 const awaitingAnswer = computed(() => selected.value?.status === 'proposed')
-const script = shallowRef<ScriptView | null>(null)
+const script = shallowRef<LiturgyView | null>(null)
 const scriptLoading = ref(false)
 watch(() => selected.value?.serviceId, async (serviceId, _old, onCleanup) => {
   script.value = null
@@ -22,7 +22,7 @@ watch(() => selected.value?.serviceId, async (serviceId, _old, onCleanup) => {
   onCleanup(() => { stale = true })
   scriptLoading.value = true
   try {
-    const view = await capi<ScriptView>(`/scripts/${serviceId}`)
+    const view = await capi<LiturgyView>(`/services/${serviceId}/liturgy`)
     if (!stale) script.value = view
   } catch {
     if (!stale) script.value = null
@@ -31,8 +31,9 @@ watch(() => selected.value?.serviceId, async (serviceId, _old, onCleanup) => {
   }
 }, { immediate: true })
 const songs = computed(() => {
-  const blocks = script.value?.published?.content.blocks ?? []
-  return blocks.flatMap((block) => block.songs.map((song) => `${song.title}${song.musicalKey ? ` (${song.musicalKey})` : ''}`))
+  const view = script.value
+  if (view?.status !== 'ready') return []
+  return view.items.flatMap((item) => (item.kind === 'song' && item.songTitle ? [item.songTitle] : []))
 })
 const responseStatus: Record<string, { label: string, bg: string, fg: string }> = {
   proposed: { label: 'esperando resposta', bg: '#fff1d6', fg: '#a86400' },

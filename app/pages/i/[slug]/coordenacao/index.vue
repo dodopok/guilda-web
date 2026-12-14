@@ -247,7 +247,7 @@ async function declineOwnTask(candidate?: { personId: string, displayName: strin
             <NuxtLink
               :to="link(`/roteiros/${ownTask.service.id}`)"
               class="link link--muted"
-            >Ver roteiro</NuxtLink>
+            >Ver a liturgia</NuxtLink>
           </div>
         </article>
 

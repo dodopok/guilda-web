@@ -83,8 +83,6 @@ export const updateChurchSchema = z.object({
   reminderTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM.').optional(),
   reminderWindowDays: z.number().int().min(1).max(14).optional(),
   confirmationDeadlineHours: z.number().int().min(0).max(24 * 14).optional(),
-  liturgicalPrayerBook: z.string().trim().min(2).max(40).optional(),
-  liturgicalReadingType: z.enum(['complementary', 'semicontinuous']).optional(),
   accentColor: z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, 'Use uma cor no formato #rrggbb.').optional(),
 })
 
@@ -112,8 +110,7 @@ export function publicChurch(church: typeof churches.$inferSelect) {
     reminderTime: church.reminderTime,
     reminderWindowDays: church.reminderWindowDays,
     confirmationDeadlineHours: church.confirmationDeadlineHours,
-    liturgicalPrayerBook: church.liturgicalPrayerBook,
-    liturgicalReadingType: church.liturgicalReadingType,
+    liturgics: { linked: Boolean(church.liturgicsKey), hint: church.liturgicsKeyHint, linkedAt: church.liturgicsLinkedAt },
     accentColor: church.accentColor,
     setupCompleted: Boolean(church.setupCompletedAt),
   }

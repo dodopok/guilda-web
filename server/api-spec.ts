@@ -10,7 +10,7 @@ import { serviceInputSchema, serviceUpdateSchema, slotInputSchema } from './serv
 import { assignSchema, bulkAssignSchema, bulkUnassignSchema, publishSchema, reassignSchema } from './services/schedule'
 import { proposeSwapSchema, respondSchema } from './services/responses'
 import { submitSchema } from './services/availability'
-import { applySchema, blocksSchema, musicSchema, scriptUpdateSchema, songSchema, templateSchema } from './services/liturgy'
+import { liturgicsLinkSchema, liturgicsMatchSchema } from './services/liturgics-bridge'
 import { channelUpdateSchema, coexistenceSchema } from './services/messaging/admin'
 import { importInputSchema } from './services/import'
 import { logoSchema } from './services/brand'
@@ -139,32 +139,16 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: '/api/v1/webhooks/whatsapp', summary: 'Verificação do webhook pela Meta (hub.challenge)', auth: 'none' },
   { method: 'post', path: '/api/v1/webhooks/whatsapp', summary: 'Estados de entrega e mensagens recebidas (PARAR). Exige X-Hub-Signature-256', auth: 'signature' },
   { method: 'post', path: '/api/v1/webhooks/ycloud', summary: 'Eventos do YCloud (estados de entrega e PARAR). Exige YCloud-Signature', auth: 'signature' },
-  // Liturgia
-  { method: 'get', path: `${C}/liturgy/prayer-books`, summary: 'Livros de oração disponíveis no Estêvão (API v2)', auth: 'coordinator' },
-  { method: 'get', path: `${C}/templates`, summary: 'Modelos de liturgia', auth: 'session' },
-  { method: 'post', path: `${C}/templates`, summary: 'Criar modelo', auth: 'coordinator', body: templateSchema },
-  { method: 'get', path: `${C}/templates/{id}`, summary: 'Modelo com blocos', auth: 'session' },
-  { method: 'patch', path: `${C}/templates/{id}`, summary: 'Alterar modelo e blocos', auth: 'coordinator', body: templateSchema.partial() },
-  { method: 'post', path: `${C}/templates/{id}/duplicate`, summary: 'Duplicar modelo (festas, cultos curtos)', auth: 'coordinator', body: z.object({ name: z.string(), kind: z.enum(['regular', 'special', 'short']).optional() }) },
-  { method: 'get', path: `${C}/scripts`, summary: 'Situação dos roteiros do mês', auth: 'session', query: month },
-  { method: 'get', path: `${C}/scripts/{serviceId}`, summary: 'Roteiro: publicado para todos; rascunho para coordenação, pastores e quem prega', auth: 'session' },
-  { method: 'post', path: `${C}/scripts/{serviceId}`, summary: 'Criar roteiro a partir de modelo', auth: 'coordinator', body: z.object({ templateId: z.string().nullable().optional() }) },
-  { method: 'patch', path: `${C}/scripts/{serviceId}`, summary: 'Título, dados litúrgicos manuais, quem escolhe músicas, nota pastoral', auth: 'session', body: scriptUpdateSchema },
-  { method: 'put', path: `${C}/scripts/{serviceId}/blocks`, summary: 'Substituir blocos (ordem, textos, leituras, avisos). Coordenação e pastores', auth: 'coordinator', body: blocksSchema },
-  { method: 'post', path: `${C}/scripts/{serviceId}/blocks/{blockId}/notify`, summary: 'Avisar pelo WhatsApp quem lê, com a referência', auth: 'coordinator' },
-  { method: 'post', path: `${C}/scripts/{serviceId}/publish`, summary: 'Publicar versão imutável', auth: 'coordinator' },
-  { method: 'get', path: `${C}/scripts/{serviceId}/versions`, summary: 'Versões publicadas e origem dos dados litúrgicos', auth: 'session' },
-  { method: 'get', path: `${C}/scripts/{serviceId}/export`, summary: 'Exportar roteiro publicado ou rascunho para coordenação e pastores', auth: 'session', query: { format: 'html | txt | json', version: 'Versão publicada (padrão: última)', draft: 'true para exportar o rascunho atual (coordenação e pastores)' } },
-  { method: 'get', path: `${C}/scripts/{serviceId}/liturgical-data`, summary: 'Consultar o Estêvão e guardar foto; em falha devolve erro e última foto', auth: 'coordinator' },
-  { method: 'post', path: `${C}/scripts/{serviceId}/liturgical-data/apply`, summary: 'Aplicar coleta, leituras e calendário escolhidos', auth: 'coordinator', body: applySchema },
-  { method: 'put', path: `${C}/scripts/{serviceId}/music`, summary: 'Escolher músicas (quem prega, pastores ou coordenação)', auth: 'session', body: musicSchema },
-  { method: 'post', path: `${C}/scripts/{serviceId}/rebuild`, summary: 'Refazer o roteiro pelo modelo, mantendo o que já foi preenchido', auth: 'coordinator' },
-  { method: 'post', path: `${C}/scripts/{serviceId}/music/notify`, summary: 'Aviso individual ao louvor escalado', auth: 'session' },
-  { method: 'get', path: `${C}/songs`, summary: 'Repertório', auth: 'session' },
-  { method: 'post', path: `${C}/songs`, summary: 'Cadastrar música', auth: 'session', body: songSchema },
-  { method: 'get', path: `${C}/songs/search`, summary: 'Buscar músicas no Cifra Club (título, artista e link; parâmetro q)', auth: 'session' },
-  { method: 'post', path: `${C}/songs/{id}/key-lookup`, summary: 'Ler o tom original na página da cifra do Cifra Club', auth: 'session' },
-  { method: 'patch', path: `${C}/songs/{id}`, summary: 'Alterar música', auth: 'session', body: songSchema.partial() },
+  // Liturgia (vem do Liturgics; a Guilda só diz quem faz cada parte)
+  { method: 'get', path: `${C}/liturgics`, summary: 'Se a igreja está ligada ao Liturgics', auth: 'session' },
+  { method: 'put', path: `${C}/liturgics`, summary: 'Ligar ao Liturgics com o código lgi_ criado pelo dono da paróquia; sugere as partes das funções e cria as funções dos pastores', auth: 'coordinator', body: liturgicsLinkSchema },
+  { method: 'delete', path: `${C}/liturgics`, summary: 'Desligar do Liturgics', auth: 'coordinator' },
+  { method: 'get', path: `${C}/liturgics/parts`, summary: 'Partes do culto que a paróquia usa no Liturgics', auth: 'coordinator' },
+  { method: 'get', path: `${C}/liturgics/key-dates/{year}`, summary: 'Datas-chave do ano (Quarta de Cinzas, Semana Santa…)', auth: 'session' },
+  { method: 'get', path: `${C}/liturgics/next`, summary: 'Próximo culto, para abrir a liturgia', auth: 'session' },
+  { method: 'get', path: `${C}/services/{id}/liturgy`, summary: 'O culto do Liturgics com quem faz cada parte, as partes da pessoa e "Sobre este domingo"', auth: 'session' },
+  { method: 'put', path: `${C}/services/{id}/liturgy-match`, summary: 'Escolher à mão o culto do Liturgics (nulo: pela data e hora)', auth: 'coordinator', body: liturgicsMatchSchema },
+  { method: 'post', path: `${C}/services/{id}/liturgy-fit`, summary: 'Deixar as vagas do tamanho das partes do culto (uma por leitura)', auth: 'coordinator' },
 ]
 
 export function buildOpenApi() {

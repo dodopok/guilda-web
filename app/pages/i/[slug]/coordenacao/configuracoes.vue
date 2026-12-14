@@ -16,8 +16,6 @@ const form = reactive({
   reminderWeekday: c.value.reminderWeekday,
   reminderTime: c.value.reminderTime,
   confirmationDeadlineHours: c.value.confirmationDeadlineHours,
-  liturgicalReadingType: c.value.liturgicalReadingType,
-  liturgicalPrayerBook: c.value.liturgicalPrayerBook,
   accentColor: c.value.accentColor,
 })
 const savedAccent = ref(c.value.accentColor)
@@ -28,12 +26,39 @@ watch(() => form.accentColor, (v) => {
 onBeforeRouteLeave(() => {
   if (info.value && form.accentColor !== savedAccent.value) info.value.church.accentColor = savedAccent.value
 })
-// Livros de oração vêm do Estêvão (a API exige escolher um).
-const { data: books } = useLazyAsyncData(`prayer-books-${slug.value}`, () => capi<{ available: boolean, reason?: string, books: { code: string, name: string }[] }>('/liturgy/prayer-books').catch(() => null))
-const bookOptions = computed(() => {
-  const list = books.value?.books ?? []
-  return list.some((b) => b.code === form.liturgicalPrayerBook) ? list : [{ code: form.liturgicalPrayerBook, name: form.liturgicalPrayerBook }, ...list]
-})
+// Ligação com o Liturgics: o dono da paróquia cria o código em Configurações › Conta e plano
+// › Guilda, no Liturgics, e a coordenação cola aqui. Toda a liturgia vem de lá.
+const liturgics = computed(() => c.value.liturgics)
+const liturgicsKey = ref('')
+const linking = ref(false)
+const linkResult = ref<{ mappedDuties: { name: string }[], createdDuties: { name: string }[] } | null>(null)
+async function linkLiturgics() {
+  linking.value = true
+  try {
+    linkResult.value = await capi<{ mappedDuties: { name: string }[], createdDuties: { name: string }[] }>('/liturgics', { method: 'PUT', body: { key: liturgicsKey.value.trim() } })
+    liturgicsKey.value = ''
+    await refreshInfo()
+    toast.ok('Igreja ligada ao Liturgics.')
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    linking.value = false
+  }
+}
+async function unlinkLiturgics() {
+  if (!window.confirm('Desligar do Liturgics? A escala continua, mas ninguém vê mais o texto das partes até ligar de novo.')) return
+  linking.value = true
+  try {
+    await capi('/liturgics', { method: 'DELETE' })
+    linkResult.value = null
+    await refreshInfo()
+    toast.ok('Desligado do Liturgics.')
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    linking.value = false
+  }
+}
 const TIMEZONES = ['America/Sao_Paulo', 'America/Manaus', 'America/Fortaleza', 'America/Belem', 'America/Cuiaba', 'America/Rio_Branco', 'America/Noronha', 'Europe/Lisbon']
 const TZ_LABEL: Record<string, string> = { 'America/Sao_Paulo': 'Brasília', 'America/Manaus': 'Manaus', 'America/Fortaleza': 'Fortaleza', 'America/Belem': 'Belém', 'America/Cuiaba': 'Cuiabá', 'America/Rio_Branco': 'Rio Branco', 'America/Noronha': 'Fernando de Noronha', 'Europe/Lisbon': 'Lisboa' }
 const zones = computed(() => (TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES]))
@@ -111,7 +136,7 @@ const savingSection = ref(false)
 const sectionFields: Record<SettingsSection, string[]> = {
   identity: ['name', 'defaultLocation', 'timezone', 'accentColor'],
   reminder: ['reminderEnabled', 'reminderWeekday', 'reminderTime', 'confirmationDeadlineHours'],
-  liturgy: ['liturgicalReadingType', 'liturgicalPrayerBook'],
+  liturgy: [],
 }
 function isSettingsSection(value: unknown): value is SettingsSection {
   return value === 'identity' || value === 'reminder' || value === 'liturgy'
@@ -173,12 +198,6 @@ async function saveSection(section: SettingsSection, closeWhileSaving: boolean) 
               confirmationDeadlineHours: Math.max(0, Number(form.confirmationDeadlineHours) || 0),
             }
           : {}),
-        ...(section === 'liturgy'
-          ? {
-              liturgicalReadingType: form.liturgicalReadingType,
-              liturgicalPrayerBook: form.liturgicalPrayerBook,
-            }
-          : {}),
       },
     })
     savedAccent.value = r.church.accentColor
@@ -199,11 +218,10 @@ const wa = computed(() => {
   if (mode === 'simulation') return { tag: 'modo de teste', tone: 'tag--wait', text: 'Hoje nenhuma mensagem sai de verdade. Para ligar, precisamos do número oficial da igreja e de ao menos uma autorização registrada. Quem não autorizou não recebe.' }
   return { tag: 'desligado', tone: 'tag--no', text: 'Nenhuma mensagem sai. Ative o modo de teste para experimentar ou siga o passo a passo para ligar o canal oficial.' }
 })
-// Contagens dos atalhos: mensagens para revisar e músicas no repertório.
+// Contagens dos atalhos: mensagens para revisar e passos do WhatsApp.
 const { data: toolCounts } = useLazyAsyncData(`tool-counts-${slug.value}`, async () => {
-  const [m, songs, channel] = await Promise.all([
+  const [m, channel] = await Promise.all([
     capi<{ counts: Record<string, number> }>('/messages?limit=1').catch(() => null),
-    capi<{ songs: unknown[] }>('/songs').catch(() => null),
     capi<{ readiness: { hasCredentials: boolean, hasWebhookSecret: boolean, approvedTemplates: string[] }, templates: { status: string }[], coexistence: { status: string }, consents: { people: number, granted: number } }>('/whatsapp').catch(() => null),
   ])
   const waSteps = channel
@@ -214,7 +232,7 @@ const { data: toolCounts } = useLazyAsyncData(`tool-counts-${slug.value}`, async
         channel.consents.granted > 0,
       ].filter(Boolean).length
     : null
-  return { review: (m?.counts.failed ?? 0) + (m?.counts.unknown ?? 0), songs: songs?.songs.length ?? null, waSteps }
+  return { review: (m?.counts.failed ?? 0) + (m?.counts.unknown ?? 0), waSteps }
 })
 const churchAddress = computed(() => import.meta.client ? `${window.location.origin}${link('')}` : link(''))
 async function copyChurchAddress() {
@@ -228,8 +246,6 @@ async function copyChurchAddress() {
 const tools = computed(() => [
   { to: '/coordenacao/mensagens', label: 'Mensagens enviadas', sub: 'Tudo que saiu pelo WhatsApp', icon: 'message', badge: toolCounts.value?.review ? `${toolCounts.value.review} para revisar` : '' },
   { to: '/coordenacao/whatsapp', label: 'Canal do WhatsApp', sub: 'Modo, número e modelos de mensagem', icon: 'send', badge: info.value?.whatsappMode === 'simulation' ? 'simulação' : '' },
-  { to: '/coordenacao/modelos', label: 'Modelos de liturgia', sub: 'A ordem do culto', icon: 'book', badge: '' },
-  { to: '/coordenacao/repertorio', label: 'Repertório', sub: toolCounts.value?.songs != null ? plural(toolCounts.value.songs, 'música', 'músicas') : 'Músicas da igreja', icon: 'music', badge: '' },
   { to: '/coordenacao/importar', label: 'Importar planilha', sub: 'Traga a escala antiga', icon: 'upload', badge: '' },
   { to: '/coordenacao/historico', label: 'Histórico', sub: 'Quem mudou o quê', icon: 'clock', badge: '' },
 ])
@@ -333,26 +349,12 @@ const tools = computed(() => [
           name="book"
           :weight="2"
         /></span>
-        <span class="grow"><strong class="settings-row__title">Liturgia</strong><span class="settings-row__sub">{{ bookOptions.find((b) => b.code === form.liturgicalPrayerBook)?.name ?? form.liturgicalPrayerBook }} · {{ form.liturgicalReadingType === 'complementary' ? 'leituras complementares' : 'leituras semicontínuas' }}</span></span>
+        <span class="grow"><strong class="settings-row__title">Liturgia (Liturgics)</strong><span class="settings-row__sub">{{ liturgics?.linked ? `Ligada · código terminado em ${liturgics.hint}` : 'Não ligada: cole o código do Liturgics' }}</span></span>
         <Icon
           name="chevron-right"
           class="listrow__chev"
         />
       </button>
-      <NuxtLink
-        :to="link('/coordenacao/modelos')"
-        class="listrow"
-      >
-        <span class="ticon"><Icon
-          name="book"
-          :weight="2"
-        /></span>
-        <span class="grow"><strong class="settings-row__title">Modelos de liturgia</strong><span class="settings-row__sub">A ordem dos blocos de cada culto</span></span>
-        <Icon
-          name="chevron-right"
-          class="listrow__chev"
-        />
-      </NuxtLink>
     </div>
 
     <div class="card card--flush">
@@ -586,34 +588,66 @@ const tools = computed(() => [
     <Sheet
       :open="settingsSection === 'liturgy'"
       panel
-      title="Liturgia"
-      lede="Escolha o livro de oração e o tipo de leitura que a igreja usa."
+      title="Liturgia (Liturgics)"
+      lede="A liturgia do culto vem do Liturgics. A Guilda mostra a cada pessoa o texto da parte dela."
       @update:open="closeSection('liturgy', $event)"
     >
       <div class="stack-md settings-editor">
-        <label class="field"><span class="field__label">Livro de oração (Estêvão)</span><select
-          v-model="form.liturgicalPrayerBook"
-          class="select"
-        ><option
-          v-for="b in bookOptions"
-          :key="b.code"
-          :value="b.code"
-        >{{ b.name }}</option></select><span
-          v-if="books && !books.available"
-          class="field__hint"
-        >{{ books.reason }}</span></label>
-        <label class="field"><span class="field__label">Leituras do lecionário (Estêvão)</span><select
-          v-model="form.liturgicalReadingType"
-          class="select"
-        ><option value="complementary">Complementares</option><option value="semicontinuous">Semicontínuas</option></select></label>
-        <button
-          class="btn btn--block"
-          type="button"
-          :disabled="savingSection"
-          @click="saveSection('liturgy', false)"
-        >
-          {{ savingSection ? 'Salvando…' : 'Fechar e salvar' }}
-        </button>
+        <template v-if="liturgics?.linked">
+          <p class="panel panel--ok">
+            Ligada ao Liturgics com o código terminado em <strong>{{ liturgics.hint }}</strong>.
+          </p>
+          <div
+            v-if="linkResult && (linkResult.mappedDuties.length || linkResult.createdDuties.length)"
+            class="small"
+          >
+            <p v-if="linkResult.mappedDuties.length">
+              Partes sugeridas para: {{ linkResult.mappedDuties.map((d) => d.name).join(', ') }}. Confira em <NuxtLink
+                :to="link('/coordenacao/pessoas?aba=funcoes')"
+                class="link"
+              >Funções</NuxtLink>.
+            </p>
+            <p
+              v-if="linkResult.createdDuties.length"
+              style="margin-top:6px"
+            >
+              Funções de pastores criadas: {{ linkResult.createdDuties.map((d) => d.name).join(', ') }}.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="link link--muted"
+            :disabled="linking"
+            @click="unlinkLiturgics"
+          >
+            Desligar do Liturgics
+          </button>
+        </template>
+        <template v-else>
+          <ol
+            class="small"
+            style="margin:0;padding-left:20px;display:grid;gap:4px"
+          >
+            <li>No Liturgics, quem é dono da paróquia abre Configurações › Conta e plano.</li>
+            <li>Em "Guilda", toca em "Ligar à Guilda" e copia o código.</li>
+            <li>Cola o código aqui.</li>
+          </ol>
+          <label class="field"><span class="field__label">Código do Liturgics</span><input
+            v-model="liturgicsKey"
+            class="input"
+            placeholder="lgi_…"
+            autocomplete="off"
+            spellcheck="false"
+          ></label>
+          <button
+            class="btn btn--block"
+            type="button"
+            :disabled="linking || !liturgicsKey.trim().startsWith('lgi_')"
+            @click="linkLiturgics"
+          >
+            {{ linking ? 'Ligando…' : 'Ligar ao Liturgics' }}
+          </button>
+        </template>
       </div>
     </Sheet>
   </section>
